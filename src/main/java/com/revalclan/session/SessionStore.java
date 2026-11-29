@@ -50,6 +50,12 @@ public class SessionStore
 		public List<String> worldFlags;
 		/** Membership was proven while this session was recorded — safe to send at startup */
 		public boolean member;
+		/**
+		 * The relay refused this summary with 403 when it was replayed under a
+		 * different identity (another character, or before login). It is then
+		 * only retried when its own character logs in, where the relay can bind it.
+		 */
+		public boolean foreignReplayRejected;
 		public JsonObject summary;
 
 		public String sessionId()

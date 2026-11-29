@@ -46,4 +46,12 @@ public class SyncProblemNotifierTest {
 		health.recordFailure(2_000, 503, null);
 		assertNull(notifier.evaluate(health.snapshot(), SyncProblemNotifier.OUTAGE_GRACE_MS * 5));
 	}
+
+	@Test
+	public void perEventRejectionDoesNotChangeTheConnectionVerdict() {
+		health.recordSuccess(1_000);
+		health.recordFailure(2_000, 403, null);
+		assertEquals(SyncHealth.State.CONNECTED, health.snapshot().state);
+		assertEquals("Connected", health.snapshot().message);
+	}
 }

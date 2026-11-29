@@ -45,7 +45,7 @@ public enum DeliveryOutcome {
 		}
 		if (error != null) return "Can't reach NightLegion - retrying automatically";
 		if (status == 429) return "NightLegion is busy - retrying shortly";
-		if (status == 403) return "This character is linked to a different NightLegion member";
+		if (status == 403) return "This character is not linked to your NightLegion account";
 		if (status >= 500) return "NightLegion backend unavailable - retrying automatically";
 		if (status >= 400) return "An event was rejected by NightLegion (HTTP " + status + ")";
 		return "Connected";

@@ -180,6 +180,38 @@ public class SessionRecoveryIntegrationTest {
         assertNotEquals("old-session", store.readAll().get(0).sessionId());
     }
 
+    /** Production 2026-11-29: 139 files 403'd on every launch for 14 days. */
+    @Test public void forbiddenForeignReplayStopsRepeatingButStillGoesOutOnItsOwnLogin() throws Exception {
+        SessionTracker tracker = tracker();
+        store.write(persisted("refused", 11L, true));
+        enqueue(new MockResponse().setResponseCode(403)); tracker.recoverPersistedSessions(0);
+        request(); awaitIdle();
+        assertEquals("kept, never deleted on 403", 1, store.readAll().size());
+        assertTrue(store.readAll().get(0).foreignReplayRejected);
+
+        tracker.recoverPersistedSessions(0);
+        tracker.recoverPersistedSessions(22L);
+        Thread.sleep(200);
+        assertEquals("no repeat at launch or on another character's login", 1, server.getRequestCount());
+
+        enqueue(new MockResponse().setBody("{\"sessionStored\":\"stored\"}"));
+        tracker.recoverPersistedSessions(11L);
+        assertEquals("refused", request().getAsJsonObject("sessionSummary").get("sessionId").getAsString());
+        awaitIdle(); assertTrue(store.readAll().isEmpty());
+    }
+
+    @Test public void forbiddenOwnReplayIsKeptForALaterLogin() throws Exception {
+        SessionTracker tracker = tracker();
+        store.write(persisted("renamed", 11L, true));
+        enqueue(new MockResponse().setResponseCode(403)); tracker.recoverPersistedSessions(11L);
+        request(); awaitIdle();
+        assertEquals(1, store.readAll().size());
+        enqueue(new MockResponse().setBody("{\"sessionStored\":\"stored\"}"));
+        tracker.recoverPersistedSessions(11L);
+        request(); awaitIdle();
+        assertTrue(store.readAll().isEmpty());
+    }
+
     private SessionTracker tracker() throws Exception {
         SessionTracker tracker = new SessionTracker();
         inject(tracker, "client", client); inject(tracker, "clientThread", thread);

@@ -67,6 +67,9 @@ public class SyncHealth {
 
 	public void recordFailure(long now, int status, Exception error) {
 		DeliveryOutcome outcome = DeliveryOutcome.classify(status, error);
+		// A per-event rejection (e.g. a stale replay refused with 403) says nothing
+		// about the connection: the outbox counts it via recordRejected().
+		if (outcome == DeliveryOutcome.REJECTED) return;
 		synchronized (this) {
 			lastFailureAt = now;
 			message = DeliveryOutcome.describe(status, error);
@@ -75,7 +78,6 @@ public class SyncHealth {
 			} else if (outcome == DeliveryOutcome.RETRY) {
 				state = State.RETRYING;
 			}
-			// REJECTED is a per-event problem, not a connection problem: keep the state.
 		}
 		fire();
 	}

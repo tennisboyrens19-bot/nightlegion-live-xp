@@ -268,19 +268,51 @@ public class SessionTracker {
 		for (PersistedSession persisted : store.readAll()) {
 			String id = persisted.sessionId();
 			if (id.equals(sessionId) || inFlight.contains(id)) continue;
-			if (persisted.member || persisted.accountHash == provenAccountHash) send(persisted);
+			boolean own = provenAccountHash != 0 && persisted.accountHash == provenAccountHash;
+			// A summary the relay already refused under a foreign identity waits for its own login.
+			if (own || (persisted.member && !persisted.foreignReplayRejected)) send(persisted, own);
 		}
 	}
 
 	/** The one delivery path for standalone summaries: hop cuts and replays alike. */
 	private void send(PersistedSession persisted) {
+		send(persisted, true);
+	}
+
+	private void send(PersistedSession persisted, boolean ownIdentity) {
 		String id = persisted.sessionId();
 		inFlight.add(id);
 		Map<String, Object> payload = envelope("SESSION_SUMMARY", persisted.username, persisted.accountHash, persisted.world, persisted.worldFlags);
 		payload.put("sessionSummary", persisted.summary);
 		webhookService.sendDataAsync(payload, null, response -> confirmDelivered(id, response),
-			error -> confirmDelivered(id, null));
+			error -> {
+				if (isForbidden(error)) onForbidden(persisted, ownIdentity);
+				confirmDelivered(id, null);
+			});
 		log.info("Sending session {} ({})", id, persisted.summary.get("endReason"));
+	}
+
+	static boolean isForbidden(Exception error) {
+		return error != null && "Webhook HTTP 403".equals(error.getMessage());
+	}
+
+	/**
+	 * HTTP thread. Stop cross-replaying a refused summary on every launch and
+	 * login; it is still retried whenever its own character logs in (where the
+	 * relay can bind it, including after a name change) until the store's TTL.
+	 * Never deleted on 403: a refusal under the wrong identity says nothing
+	 * about whether the summary itself is valid.
+	 */
+	private void onForbidden(PersistedSession persisted, boolean ownIdentity) {
+		if (ownIdentity) {
+			log.info("Session {} refused for its own character; will retry on a later login", persisted.sessionId());
+		}
+		clientThread.invokeLater(() -> {
+			if (!persisted.foreignReplayRejected) {
+				persisted.foreignReplayRejected = true;
+				store.write(persisted);
+			}
+		});
 	}
 
 	private void sendHeartbeat() {
