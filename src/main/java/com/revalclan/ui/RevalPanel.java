@@ -7,7 +7,9 @@ import com.revalclan.ui.admin.AdminLoginPanel;
 import com.revalclan.ui.admin.AdminManager;
 import com.revalclan.ui.admin.PendingRankupsPanel;
 import com.revalclan.ui.components.AdminButton;
+import com.revalclan.delivery.SyncHealth;
 import com.revalclan.ui.components.Clickable;
+import com.revalclan.ui.components.ConnectionStatusBar;
 import com.revalclan.ui.components.GradientSeparator;
 import com.revalclan.ui.components.PanelTitle;
 import com.revalclan.ui.constants.UIConstants;
@@ -75,6 +77,8 @@ public class RevalPanel extends PluginPanel {
 	private Client client;
 	private ClanRankIconResolver rankIconResolver;
 	private UIAssetLoader assetLoader;
+	private final JPanel topSection = new JPanel(new BorderLayout());
+	private ConnectionStatusBar connectionStatus;
 
 	public RevalPanel() {
 		super(false);
@@ -108,7 +112,6 @@ public class RevalPanel extends PluginPanel {
 		JPanel header = createHeader();
 		JPanel navBar = createNavBar();
 
-		JPanel topSection = new JPanel(new BorderLayout());
 		topSection.setBackground(UIConstants.BACKGROUND);
 		topSection.add(header, BorderLayout.NORTH);
 		topSection.add(navBar, BorderLayout.CENTER);
@@ -454,6 +457,24 @@ public class RevalPanel extends PluginPanel {
 	/** Tears down anything living outside the panel tree (detached windows). */
 	public void shutDown() {
 		profilePanel.disposeAlbum();
+		if (connectionStatus != null) connectionStatus.dispose();
+	}
+
+	/** Shows website connection state, last sync and queued events between header and tabs. */
+	public void attachConnectionStatus(SyncHealth health) {
+		SwingUtilities.invokeLater(() -> {
+			if (connectionStatus != null) return;
+			connectionStatus = new ConnectionStatusBar(health, WEBSITE_URL);
+			topSection.add(connectionStatus, BorderLayout.SOUTH);
+			topSection.revalidate();
+		});
+	}
+
+	/** Display name for the website profile link; null on logout. */
+	public void setProfileName(String name) {
+		SwingUtilities.invokeLater(() -> {
+			if (connectionStatus != null) connectionStatus.setProfileName(name);
+		});
 	}
 
 	public void setAdminEnabled(boolean enabled) {

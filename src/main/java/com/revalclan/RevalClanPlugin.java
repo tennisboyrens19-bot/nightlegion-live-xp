@@ -2,6 +2,7 @@ package com.revalclan;
 
 import com.revalclan.delivery.DeliveryOutbox;
 import com.revalclan.delivery.SyncHealth;
+import com.revalclan.delivery.SyncProblemNotifier;
 import com.revalclan.nightlegion.NightLegionAuthentication;
 import com.revalclan.api.RevalApiService;
 import com.revalclan.combat.KillTracker;
@@ -156,6 +157,7 @@ public class RevalClanPlugin extends Plugin {
 	@Inject	private DeliveryOutbox deliveryOutbox;
 	@Inject	private WebhookService webhookService;
 	@Inject	private SyncHealth syncHealth;
+	@Inject	private SyncProblemNotifier syncProblemNotifier;
 
 
 	@Inject	private UIAssetLoader uiAssetLoader;
@@ -221,6 +223,7 @@ public class RevalClanPlugin extends Plugin {
 			revalPanel.init(revalApiService, client, uiAssetLoader, itemManager, spriteManager, config,
 				rankIconResolver);
 			revalPanel.getEventsPanel().setLeaguesBingoPanel(injector.getInstance(LeaguesBingoPanel.class));
+			revalPanel.attachConnectionStatus(syncHealth);
 			revalPanel.setOnSyncGuide(() -> {
 				syncGuide.arm();
 				clientThread.invoke(() -> {
@@ -334,6 +337,7 @@ public class RevalClanPlugin extends Plugin {
 
 					if (revalPanel != null) {
 						revalPanel.onLoggedOut();
+						revalPanel.setProfileName(null);
 					}
 				}
 				break;
@@ -379,6 +383,7 @@ public class RevalClanPlugin extends Plugin {
 
 		if (revalPanel != null) {
 			revalPanel.onLoggedIn();
+			if (client.getLocalPlayer() != null) revalPanel.setProfileName(client.getLocalPlayer().getName());
 		}
 	}
 
@@ -413,6 +418,7 @@ public class RevalClanPlugin extends Plugin {
 
 		// Two volatile reads unless a retry is due; all work happens off-thread
 		deliveryOutbox.onTick(client.getAccountHash(), true);
+		syncProblemNotifier.onGameTick();
 
 		announcementService.onGameTick();
 		lootNotifier.onGameTick();
@@ -552,6 +558,7 @@ public class RevalClanPlugin extends Plugin {
             // Authentication boundary only: replay upstream's existing login path.
             // No new snapshot scheduler, resync event type or refresh loop.
             deliveryOutbox.onCredentialsChanged();
+            syncProblemNotifier.reset();
             clientThread.invokeLater(() -> {
                 revalApiService.clearCache();
                 clanMembership.reset();

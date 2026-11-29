@@ -174,13 +174,31 @@ public class AnnouncementService {
 
 	private void displayAndAcknowledgeNotifications(long accountHash, List<Notification> notifications) {
 		List<Integer> idsToAck = new ArrayList<>();
+		int limit = Math.max(1, Math.min(20, config.maxNotificationsPerBatch()));
+		int shown = 0;
+		int suppressed = 0;
 
 		for (Notification notification : notifications) {
+			// Every delivered notification is acknowledged, shown or not: a muted
+			// category must not come back on the next fetch.
+			idsToAck.add(notification.getId());
+			if (!NotificationCategory.classify(notification).enabled(config)) continue;
+			if (shown >= limit) {
+				suppressed++;
+				continue;
+			}
 			chatMessageManager.queue(QueuedMessage.builder()
 				.type(ChatMessageType.BROADCAST)
 				.runeLiteFormattedMessage(formatNotificationMessage(notification))
 				.build());
-			idsToAck.add(notification.getId());
+			shown++;
+		}
+		if (suppressed > 0) {
+			chatMessageManager.queue(QueuedMessage.builder()
+				.type(ChatMessageType.BROADCAST)
+				.runeLiteFormattedMessage("<col=FFD700>[NightLegion]</col> +" + suppressed
+					+ " more update" + (suppressed == 1 ? "" : "s") + " - see the NightLegion panel or website.")
+				.build());
 		}
 
 		if (!idsToAck.isEmpty()) {

@@ -156,4 +156,58 @@ public interface RevalClanConfig extends Config {
 	default boolean notifyLeagues() {
 		return true;
 	}
+
+	// ── In-game notification categories (2.0) ─────────────────────────
+	@ConfigSection(
+		name = "Notification categories",
+		description = "Choose which NightLegion messages appear in your chatbox",
+		position = 4
+	)
+	String categoriesSection = "categoriesSection";
+
+	@ConfigItem(keyName = "notifyPoints", name = "Points earned",
+		description = "Clan points you earn from drops, pets, milestones and achievements",
+		section = categoriesSection, position = 0)
+	default boolean notifyPoints() { return true; }
+
+	@ConfigItem(keyName = "notifyPromotions", name = "Promotions",
+		description = "When you become eligible for, or receive, a new clan rank",
+		section = categoriesSection, position = 1)
+	default boolean notifyPromotions() { return true; }
+
+	@ConfigItem(keyName = "notifyBingo", name = "Bingo",
+		description = "Bingo tiles completed, submitted for review, approved or rejected",
+		section = categoriesSection, position = 2)
+	default boolean notifyBingo() { return true; }
+
+	@ConfigItem(keyName = "notifyEvents", name = "Events",
+		description = "Upcoming clan events, competitions and results",
+		section = categoriesSection, position = 3)
+	default boolean notifyEvents() { return true; }
+
+	@ConfigItem(keyName = "notifyClanDrops", name = "Clan drops & pets",
+		description = "Valuable drops and pets received by other clan members",
+		section = categoriesSection, position = 4)
+	default boolean notifyClanDrops() { return true; }
+
+	@ConfigItem(keyName = "notifyAchievements", name = "Milestones",
+		description = "Major personal milestones recorded by NightLegion",
+		section = categoriesSection, position = 5)
+	default boolean notifyAchievements() { return true; }
+
+	@ConfigItem(keyName = "notifyAnnouncements", name = "Announcements",
+		description = "General NightLegion announcements",
+		section = categoriesSection, position = 6)
+	default boolean notifyAnnouncements() { return true; }
+
+	@ConfigItem(keyName = "notifySyncProblems", name = "Sync problems",
+		description = "Warn in chat when your token stops working or events cannot be delivered for a while",
+		section = categoriesSection, position = 7)
+	default boolean notifySyncProblems() { return true; }
+
+	@ConfigItem(keyName = "maxNotificationsPerBatch", name = "Max messages at once",
+		description = "Show at most this many NightLegion notifications at once; the rest are summarised in one line",
+		section = categoriesSection, position = 8)
+	default int maxNotificationsPerBatch() { return 4; }
+
 }
