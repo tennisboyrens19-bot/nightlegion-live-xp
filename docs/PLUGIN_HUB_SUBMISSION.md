@@ -1,6 +1,6 @@
 # Plugin Hub update — NightLegion 2.20.1-nightlegion.4
 
-Prepared, not filed. Filing pushes code to GitHub and opens a public PR on
+Prepared, not filed. Do not file until the release candidate is reviewed and the relay and website are live. Filing pushes code to GitHub and opens a public PR on
 `runelite/plugin-hub`, so it waits for an explicit go-ahead.
 
 ## Order
@@ -35,7 +35,10 @@ gh pr create -R runelite/plugin-hub --head tennisboyrens19-bot:update-nightlegio
 > backoff on a single background thread; nothing runs network or disk work on
 > the client thread. Adds a connection status strip and website links to the
 > side panel, per-category chat notification toggles with a burst cap, and
-> stops re-sending session summaries the server has refused. No new data
+> stops re-sending session summaries the server has refused. Backlogs are
+> sent in batches of up to ten to the same server. A new Activity tab shows the
+> member's own week, recent activity, linked characters and a switch to hide
+> their activity from the clan website. No new data
 > categories, destinations, overlays or input handling; the existing privacy
 > warning is unchanged. Source CI passed before this manifest update.
 
@@ -48,5 +51,7 @@ gh pr create -R runelite/plugin-hub --head tennisboyrens19-bot:update-nightlegio
 | No client-thread blocking | Payload serialisation only; disk + HTTP on the outbox executor and OkHttp |
 | No automation, input or menu manipulation added | None |
 | Config is plain booleans/ints with sane defaults | Yes, all categories on, cap 4 |
+| No new dependencies (plugin-hub README, *Third party dependencies*) | None; `build.gradle` unchanged from the published commit |
+| Resources read via `getResourceAsStream` only | No new resources |
 | Thread cleaned up on shutdown | `DeliveryOutbox.stop()` in `shutDown()`; daemon thread |
 | Privacy warning still accurate | Yes |
