@@ -67,6 +67,10 @@ public class DeliveryOutbox {
 	static final long MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000;
 	static final int MAX_ATTEMPTS = 60;
 	static final int MAX_ENTRIES = 500;
+	/** Disk budget for the whole outbox, so a long outage cannot fill a member's drive. */
+	static final long MAX_STORED_CHARS = 32L * 1024 * 1024;
+	/** Larger payloads exceed what the relay accepts after decompression; they get one direct attempt. */
+	static final int MAX_ENTRY_CHARS = 1_500_000;
 	/** Minimum gap between two sends while draining a backlog (simple client-side rate limit). */
 	static final long SEND_SPACING_MS = 400;
 	/** Most events sent in one batch request (the relay accepts up to 10). */
@@ -171,8 +175,8 @@ public class DeliveryOutbox {
 		long now = clock.getAsLong();
 		OutboxEntry entry = new OutboxEntry(eventId, eventType, accountHash, now, json);
 		run(() -> {
-			if (!store.isInitialized()) {
-				// Disk unavailable: behave like the old client, a single attempt.
+			if (!store.isInitialized() || json.length() > MAX_ENTRY_CHARS) {
+				// Disk unavailable or payload too large to keep: behave like the old client, a single attempt.
 				transport.send(json, screenshot, (status, error, retryAfter) -> report(status, error));
 				return;
 			}
@@ -381,12 +385,18 @@ public class DeliveryOutbox {
 		}
 	}
 
-	/** Oldest entries go first when a long outage overfills the queue. */
+	/** Oldest entries go first when a long outage overfills the queue (count or disk budget). */
 	private void enforceCapacity() {
-		if (entries.size() <= MAX_ENTRIES) return;
+		long stored = 0;
+		for (OutboxEntry entry : entries.values()) stored += entry.payloadJson.length();
+		if (entries.size() <= MAX_ENTRIES && stored <= MAX_STORED_CHARS) return;
 		List<String> overflow = new ArrayList<>();
-		Iterator<String> it = entries.keySet().iterator();
-		while (entries.size() - overflow.size() > MAX_ENTRIES && it.hasNext()) overflow.add(it.next());
+		Iterator<OutboxEntry> it = entries.values().iterator();
+		while ((entries.size() - overflow.size() > MAX_ENTRIES || stored > MAX_STORED_CHARS) && it.hasNext()) {
+			OutboxEntry oldest = it.next();
+			overflow.add(oldest.eventId);
+			stored -= oldest.payloadJson.length();
+		}
 		for (String id : overflow) {
 			entries.remove(id);
 			store.delete(id);

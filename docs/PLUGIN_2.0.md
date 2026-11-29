@@ -79,7 +79,7 @@ Defects and gaps found:
 | Feature | Endpoint / table |
 |---|---|
 | Batch upload, ≤ 10 events, each identified, scored and deduplicated as if sent alone | `POST /reval-webhook/batch` |
-| Verification labels: `client_reported`, `verified` (Wise Old Man, read-only), `confirmed` (staff), `flagged` (plausibility rules), `voided` (staff) | `reval_event_verification` |
+| Verification statuses: `client_reported`, `corroborated` (Wise Old Man, read-only; not proof of the event), `confirmed` (staff), `flagged`, `pending_review` (held, phase 3), `voided` (staff) | `reval_event_verification` |
 | Rejected events kept 30 days / 5 000 rows for review (identity mismatch, invalid events) | `reval_rejected_events` |
 | Public clan activity feed with cursor, 5 s cache, per-member opt-out; deaths never shown | `GET /public/activity`, `member_privacy` |
 | Weekly points standings (ISO week, UTC) | `GET /public/weekly-leaderboard` |
@@ -139,6 +139,23 @@ Not verified here: an in-game login session, the Discord admin pages in a
 browser, the Render and Vercel deployments. See `docs/TESTING.md` §4 for the
 checklist that needs a Jagex login or Discord admin.
 
+## 5a. Phase 3 (release hardening)
+
+| Area | Change |
+|---|---|
+| Anti-farming | High-risk LOOT/PET claims (≥ 100 points: new pets, ≥ 100M drops) and implausible or burst submissions are held (`pending_review`): no points, bingo or rank alert until a staff owner approves. Large sync awards are flagged. |
+| Reversible corrections | Void ↔ restore, approve, points correction ↔ revert, unlink ↔ restore (optional re-link block). All keyed and idempotent, audited in the relay and mirrored to the website audit log. Every award an event causes is attributed to it, so voids reverse first-pet and milestone awards too. |
+| Labels | `verified` → `corroborated` (Wise Old Man), `staff_confirmed`, `held for review` in the Activity tab. |
+| Privacy | Opt-out also hides weekly standings and bingo contributor names. |
+| Monitoring | Relay latency/errors, worker, database, Discord, Wise Old Man, website, rejection/duplicate/failure rates, last sync, held backlog, version distribution; incidents and de-duplicated Discord alerts; website Monitoring tab with recovery steps. |
+| Outbox | Disk budget (32 MB) and a 1.5 MB per-event cap (larger payloads get one direct attempt). |
+
+Verification (2026-11-29): relay 276 passed + 649 subtests; plugin build 189
+tests, 0 failed, 2 skipped; `RelayEndToEndTest` 2/2 and published `a0b0d06`
+`OriginalClientBackendIntegrationTest` against the phase 3 relay; website lint,
+typecheck, 410 tests pass, production build, and a browser pass of all 16 public
+routes at 1440 px and 390 px (no console errors, no horizontal overflow).
+
 ## 6. Known limitations
 
 - WOM corroboration only covers levels and boss kill counts and depends on the
@@ -146,9 +163,11 @@ checklist that needs a Jagex login or Discord admin.
   unless staff confirm them. There is no independent source for drops or pets.
 - The website feed polls every 15 s (Vercel functions cannot hold a
   long-lived stream cheaply); the relay and CDN cache 5 s.
-- Weekly standings count positive ledger entries except maintenance, in UTC
-  ISO weeks.
-- Voiding removes ledger awards keyed to the event. One-time milestone awards
-  that a later sync would grant anyway (achievement keys) are not reversed.
+- Weekly standings are net of holds, voids and restores, excluding maintenance,
+  in UTC ISO weeks.
+- Events scored before phase 3 have no award attribution; voiding them
+  reverses awards keyed to the event only (not first-pet/milestone achievements).
+- Held events need an owner; if no owner reviews them, those points stay pending
+  (the Monitoring tab warns after 24 hours).
 - Relay health history is sampled by the Discord worker; if the worker itself is
   down there are no samples for that hour (shown as a gap).

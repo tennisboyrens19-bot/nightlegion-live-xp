@@ -291,6 +291,27 @@ public class DeliveryOutboxTest {
 	}
 
 	@Test
+	public void diskBudgetDropsOldestAndOversizedPayloadsAreNotStored() {
+		transport.status = 503;
+		DeliveryOutbox outbox = newOutbox();
+		String chunk = new String(new char[1_000_000]).replace('\0', 'x');
+		String last = null;
+		for (int i = 0; i < 40; i++) {
+			now.incrementAndGet();
+			Map<String, Object> big = loot("big-" + i);
+			big.put("filler", chunk);
+			last = outbox.submit("SYNC", ACCOUNT_A, big, null);
+		}
+		assertTrue("stays inside the disk budget", outbox.size() * 1_000_000L <= DeliveryOutbox.MAX_STORED_CHARS);
+		assertTrue(new File(new File(temporary.getRoot(), "outbox"), last + ".json").exists());
+		int before = outbox.size();
+		Map<String, Object> huge = loot("huge");
+		huge.put("filler", chunk + chunk);
+		outbox.submit("SYNC", ACCOUNT_A, huge, null);
+		assertEquals("an oversized payload is sent once, never stored", before, outbox.size());
+	}
+
+	@Test
 	public void corruptAndTornFilesAreDiscardedOnStartup() throws Exception {
 		File dir = new File(temporary.getRoot(), "outbox");
 		assertTrue(dir.mkdirs());

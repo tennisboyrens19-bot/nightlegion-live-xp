@@ -1,6 +1,6 @@
 # Plugin Hub update — NightLegion 2.20.1-nightlegion.4
 
-Prepared, not filed. Do not file until the release candidate is reviewed and the relay and website are live. Filing pushes code to GitHub and opens a public PR on
+Prepared, not filed. File only after the production relay, the new website and the in-game checklist (`docs/TESTING.md` §4) have passed. Filing pushes code to GitHub and opens a public PR on
 `runelite/plugin-hub`, so it waits for an explicit go-ahead.
 
 ## Order
@@ -54,4 +54,21 @@ gh pr create -R runelite/plugin-hub --head tennisboyrens19-bot:update-nightlegio
 | No new dependencies (plugin-hub README, *Third party dependencies*) | None; `build.gradle` unchanged from the published commit |
 | Resources read via `getResourceAsStream` only | No new resources |
 | Thread cleaned up on shutdown | `DeliveryOutbox.stop()` in `shutDown()`; daemon thread |
+| Bounded local storage | Outbox: ≤ 500 events, ≤ 32 MB, 7-day expiry, events over 1.5 MB never stored |
 | Privacy warning still accurate | Yes |
+
+## Changelog (2.20.1-nightlegion.3 → 2.20.1-nightlegion.4)
+
+- Reliable delivery: persist-first local outbox, exponential backoff with
+  jitter, Retry-After, 401 pause until the token changes, batch backlog upload
+  (up to 10 per request) with automatic fallback to single sends on older
+  servers, bounded storage (500 events, 32 MB, 7 days).
+- Side panel: connection and link status strip, quick links, new Activity tab
+  (this week's points and position, weekly top 10, recent activity with points
+  and labels, linked characters with unlink, "Show my activity on the website").
+- Labels: client-reported, WOM-corroborated, staff-confirmed, held for review,
+  removed by staff.
+- Notifications: per-category chat toggles (points, promotions, events, bingo,
+  weekly digest, sync problems) and a burst cap.
+- Session summaries the server refused are no longer re-sent.
+- No new data categories, destinations, dependencies, overlays or input handling.

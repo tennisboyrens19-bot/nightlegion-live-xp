@@ -48,10 +48,12 @@ Public pages receive only public clan projections from the relay:
 - leaderboard, ranks, events, weekly points standings (RSN and points);
 - the **clan activity feed** (`/activity` and member profiles): RSN, a one-line
   description (for example "received Twisted bow", "reached 99 Attack"), the
-  time and a *Verified* / *Client-reported* label. Deaths, sessions, syncs,
+  time and a *Staff-confirmed*, *WOM-corroborated* or *Client-reported* label. Deaths, sessions, syncs,
   locations, inventories and screenshots are never in the feed. Members can
   hide their own activity with *Show my activity on the website* in the
-  plugin's Activity tab (points are unaffected).
+  plugin's Activity tab (points are unaffected). That also removes you from the
+  public weekly standings and from bingo contributor names (your team keeps the
+  progress); it applies within 30 seconds.
 
 Staff pages (Discord-verified admins only) read a key-protected relay API from
 the website server: plugin users and versions, linked characters, flagged and
@@ -62,10 +64,18 @@ the relay and website server environments, never in the plugin or a browser.
 
 Every stored event starts *client-reported*. Levels and boss kill counts are
 compared, read-only, with the member's latest Wise Old Man snapshot and become
-*verified* when it corroborates them; staff can also confirm an event. Implausible
-events (out-of-range levels or kill counts, future timestamps, bursts over 150
-events an hour) are *flagged* for review. Flags never block scoring; staff can
-void an event, which reverses its points and bingo progress (audited).
+*WOM-corroborated* when the hiscores have reached the claimed level or kill
+count. That supports the claim; it does not prove that the specific event
+happened. *Staff-confirmed* means a staff member reviewed it.
+
+High-risk events are **held for review**: new pets, drops worth 100M gp or more
+(any drop or pet event worth 100+ clan points), and implausible or abusive
+submissions (impossible levels or kill counts, more than 150 events an hour).
+A held event is stored but awards no points and no bingo progress until staff
+approve it; you get a notification when it is held and when it is approved.
+Unusual but plausible events are *flagged* for a second look and still score.
+Staff can void an event (its points, rank progress, weekly standing and bingo
+progress are reversed) and restore it again; every decision is audited.
 
 ## Turning things off
 

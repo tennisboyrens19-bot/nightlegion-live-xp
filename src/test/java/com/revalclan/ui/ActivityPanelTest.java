@@ -34,7 +34,7 @@ public class ActivityPanelTest {
 			+ "\"totalPoints\":1200,\"rank\":\"Sapphire\",\"nextRank\":\"Emerald\",\"pointsToNextRank\":300},"
 			+ "\"leaderboard\":[{\"rank\":1,\"rsn\":\"Top Player\",\"points\":90}]}", JsonObject.class);
 		panel.activity = gson.fromJson("{\"items\":[{\"rsn\":\"Main\",\"type\":\"PET\",\"title\":\"got a new pet: Olmlet\","
-			+ "\"occurredAt\":" + (NOW / 1000 - 7200) + ",\"verification\":\"verified\",\"points\":15}]}", JsonObject.class);
+			+ "\"occurredAt\":" + (NOW / 1000 - 7200) + ",\"verification\":\"corroborated\",\"points\":15}]}", JsonObject.class);
 		panel.characters = gson.fromJson("{\"shareActivity\":true,\"characters\":["
 			+ "{\"id\":\"aaaaaaaaaaaaaaaaaaaa\",\"rsn\":\"Main\",\"current\":true,\"lastSeenAt\":1,\"pluginVersion\":\"x\"},"
 			+ "{\"id\":\"bbbbbbbbbbbbbbbbbbbb\",\"rsn\":\"Old Alt\",\"current\":false,\"lastSeenAt\":1,\"pluginVersion\":\"x\"}]}",
@@ -53,7 +53,7 @@ public class ActivityPanelTest {
 		assertTrue(text.contains("#1  Top Player"));
 		assertTrue(text.contains("Got a new pet: Olmlet"));
 		assertTrue(text.contains("+15"));
-		assertTrue(text.contains("Main · 2h ago · verified"));
+		assertTrue(text.contains("Main · 2h ago · WOM-corroborated"));
 		assertTrue(text.contains("Main  (logged in)"));
 		assertTrue(text.contains("Old Alt"));
 		assertEquals("Only the non-current character can be unlinked", 1,
@@ -74,7 +74,10 @@ public class ActivityPanelTest {
 	@Test
 	public void labelsAndFormatting() {
 		assertEquals("client-reported", ActivityPanel.labelText("client_reported"));
-		assertEquals("verified", ActivityPanel.labelText("verified"));
+		assertEquals("WOM-corroborated", ActivityPanel.labelText("corroborated"));
+		assertEquals("staff-confirmed", ActivityPanel.labelText("staff_confirmed"));
+		assertEquals("held for review", ActivityPanel.labelText("pending_review"));
+		assertEquals("Unknown labels never claim verification", "client-reported", ActivityPanel.labelText("verified"));
 		assertEquals("removed by staff", ActivityPanel.labelText("voided"));
 		assertEquals("1,200", ActivityPanel.points(1200));
 		assertEquals("2.5", ActivityPanel.points(2.5));

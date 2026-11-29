@@ -248,7 +248,9 @@ public class ActivityPanel extends JPanel {
 
 	static String labelText(String label) {
 		switch (label) {
-			case "verified": return "verified";
+			case "staff_confirmed": return "staff-confirmed";
+			case "corroborated": return "WOM-corroborated";
+			case "pending_review": return "held for review";
 			case "voided": return "removed by staff";
 			default: return "client-reported";
 		}
@@ -256,7 +258,9 @@ public class ActivityPanel extends JPanel {
 
 	static String labelTooltip(String label) {
 		switch (label) {
-			case "verified": return "Confirmed independently (Wise Old Man or clan staff).";
+			case "staff_confirmed": return "Reviewed and confirmed by clan staff.";
+			case "corroborated": return "Wise Old Man's hiscores have reached this level or kill count. That supports the claim but does not prove this specific event.";
+			case "pending_review": return "High-value or unusual event: points and bingo progress are added once staff approve it.";
 			case "voided": return "Staff removed this event; its points were reversed.";
 			default: return "Reported by your RuneLite client and accepted by NightLegion.";
 		}
@@ -264,7 +268,9 @@ public class ActivityPanel extends JPanel {
 
 	private static Color labelColour(String label) {
 		switch (label) {
-			case "verified": return UIConstants.ACCENT_GREEN;
+			case "staff_confirmed": return UIConstants.ACCENT_GREEN;
+			case "corroborated": return UIConstants.ACCENT_BLUE;
+			case "pending_review": return UIConstants.ACCENT_ORANGE;
 			case "voided": return UIConstants.ERROR_COLOR;
 			default: return UIConstants.TEXT_MUTED;
 		}
