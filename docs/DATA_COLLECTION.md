@@ -43,14 +43,37 @@ inventory/equipment, used to verify drops and bingo tiles.
 
 ## What the website shows
 
-The website only receives aggregates and public clan projections from the relay
-(leaderboard, ranks, events, plugin adoption counts). The admin plugin-health
-card shows counts only: no Discord IDs, account hashes or names.
+Public pages receive only public clan projections from the relay:
+
+- leaderboard, ranks, events, weekly points standings (RSN and points);
+- the **clan activity feed** (`/activity` and member profiles): RSN, a one-line
+  description (for example "received Twisted bow", "reached 99 Attack"), the
+  time and a *Verified* / *Client-reported* label. Deaths, sessions, syncs,
+  locations, inventories and screenshots are never in the feed. Members can
+  hide their own activity with *Show my activity on the website* in the
+  plugin's Activity tab (points are unaffected).
+
+Staff pages (Discord-verified admins only) read a key-protected relay API from
+the website server: plugin users and versions, linked characters, flagged and
+rejected events, bingo evidence and the audit log. The admin key exists only in
+the relay and website server environments, never in the plugin or a browser.
+
+## Verification labels
+
+Every stored event starts *client-reported*. Levels and boss kill counts are
+compared, read-only, with the member's latest Wise Old Man snapshot and become
+*verified* when it corroborates them; staff can also confirm an event. Implausible
+events (out-of-range levels or kill counts, future timestamps, bursts over 150
+events an hour) are *flagged* for review. Flags never block scoring; staff can
+void an event, which reverses its points and bingo progress (audited).
 
 ## Turning things off
 
 - *Send player deaths to Discord* (settings) disables death posts.
-- Notification categories control what appears in chat; they do not change
-  what is tracked.
+- Notification categories (including the weekly digest) control what appears
+  in chat; they do not change what is tracked.
+- *Show my activity on the website* (Activity tab) removes your events from the
+  public feed.
+- Linked characters you no longer use can be unlinked from the Activity tab.
 - Disabling the plugin stops all collection. Delete the folder above to
   remove local copies.

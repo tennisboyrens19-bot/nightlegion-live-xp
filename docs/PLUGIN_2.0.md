@@ -1,6 +1,6 @@
 # NightLegion 2.0 — audit, architecture and roadmap
 
-Status as of 2026-11-29. Branch `dev/plugin-2.0` in each repository.
+Status as of 2026-11-29 (phase 2 complete). Branch `dev/plugin-2.0` in each repository.
 
 ## 1. System map (verified)
 
@@ -73,42 +73,82 @@ Defects and gaps found:
 ### Website (`NightLegion-Web`, stacked on `dev/platform-overhaul`)
 - Admin → System health → *RuneLite plugin* card.
 
-## 4. Verification performed
+## 4. Phase 2
+
+### Relay (`runelite_companion/plugin_platform.py`)
+| Feature | Endpoint / table |
+|---|---|
+| Batch upload, ≤ 10 events, each identified, scored and deduplicated as if sent alone | `POST /reval-webhook/batch` |
+| Verification labels: `client_reported`, `verified` (Wise Old Man, read-only), `confirmed` (staff), `flagged` (plausibility rules), `voided` (staff) | `reval_event_verification` |
+| Rejected events kept 30 days / 5 000 rows for review (identity mismatch, invalid events) | `reval_rejected_events` |
+| Public clan activity feed with cursor, 5 s cache, per-member opt-out; deaths never shown | `GET /public/activity`, `member_privacy` |
+| Weekly points standings (ISO week, UTC) | `GET /public/weekly-leaderboard` |
+| Member endpoints for the panel | `GET /plugin/activity`, `/plugin/weekly`, `/plugin/characters`, `POST /plugin/characters/unlink`, `GET/POST /plugin/privacy` |
+| Rank progress notification when plugin activity crosses a threshold | `category: promotion` |
+| Weekly digest, once per member per ISO week, idempotent across restarts | `weekly_digest_*`, `category: digest` |
+| Staff API (server-to-server, `NIGHTLEGION_ADMIN_API_KEY` ≥ 32 chars, constant-time compare, 404 when unset) | `/admin-api/plugin/{overview,clients,events,events/moderate,rejected/review,points/adjust,characters,characters/unlink,audit,health-history,bingo-evidence,digest/run}` |
+| Void reverses the event's ledger awards (keyed `moderation-void:<ledger id>`, so never twice) and its bingo contributions | `plugin_admin_audit` |
+| Worker upkeep every 10 min: WOM corroboration (≤ 15 lookups), hourly health sample incl. relay probe, digest | `PluginPlatformWorker` |
+
+### Plugin
+- Outbox drains backlogs through the batch endpoint; per-event results decide
+  keep / drop / retry; 401 pauses everything; an older relay (404/405) falls
+  back to single sends immediately and is re-probed every 6 h.
+- **Activity tab**: this week's points and clan position, last week, total,
+  points to the next rank, weekly top 10, own recent activity with the
+  verification label and points, linked characters (unlink any but the one
+  logged in), *Show my activity on the website*.
+- Weekly digest notification category with its own toggle.
+- Sidebar coverage of the brief: profile and rank, points and rank progress
+  (Profile, Ranks), events and bingo (Events), recent activity, weekly
+  leaderboard and characters (Activity), announcements and notifications (chat,
+  per category), connection and link status (status strip), quick links.
+
+### Website
+- `/activity` live feed (15 s polling with backoff, pause, visible-tab only) and
+  weekly standings; weekly standings on `/leaderboard`; recent activity on
+  member profiles; *Activity* in the main navigation.
+- Admin → *RuneLite plugin*: overview (adoption, versions, delivery, relay
+  probe, 7-day hourly history), users, moderation (staff: confirm / flag /
+  unflag / review; owners: void, points correction), characters (owner
+  unlink), bingo evidence by plugin event, relay audit log. Every action is
+  also written to `nl_audit_log`.
+
+## 5. Verification performed
 
 | Check | Result |
 |---|---|
-| Plugin unit + integration tests (`./gradlew build`) | 178 run, 0 failed, 1 skipped without a relay (147 before 2.0) |
-| Relay tests (`pytest tests`) | 241 passed, 649 subtests (228 before) |
-| Plugin ↔ real relay end-to-end (`RelayEndToEndTest`) | passed: drop → retry → stored → lost-response replay = duplicate, 0 awards → health feed with no identities |
-| Upstream-parity gate (`tools/reval_source.py`) + its mutation suite | passes; 36/36 mutation tests, including tamper tests for 2.0 files. 2.0 files are pinned by reviewed hash in `tools/nightlegion_2_0.py` (re-pin with `--pin` after a reviewed change) |
-| Website `lint`, `typecheck`, `npm test`, `next build` | clean; 396 passed, 0 failed, 9 skipped (DB integration) |
-| RuneLite dev client (production relay) | started clean twice; found and fixed the session 403 replay storm (A9), see `docs/TESTING.md` §3 |
+| Plugin `./gradlew build` | 188 run, 0 failed, 2 skipped without a relay |
+| Plugin ↔ real relay fixture (`RelayEndToEndTest`, 2 tests) | both pass: drop → retry → stored → replay duplicate → health feed; 3-event backlog → one batch → whole-batch replay all duplicates |
+| Published plugin `a0b0d06` ↔ new relay (`OriginalClientBackendIntegrationTest`) | passes: backward compatible |
+| Upstream-parity gate + mutation suite | pass, 36/36 |
+| Relay `pytest tests` | 264 passed, 649 subtests (241 after phase 1, 228 before 2.0) |
+| Website lint, typecheck, `npm test`, `next build` | clean; 407 passed, 0 failed, 9 skipped (DB integration) |
 
-Not verified here: an in-game login session (needs a member's Jagex account),
-the Render deploy, the Vercel deploy, and the admin card's visual rendering.
+Hardening covered by tests: relay outage and cold start (503 / timeout → retry
+with backoff), dropped connections, RuneLite restart (outbox reload), character
+switching (account-scoped queue, per-event identity in batches), renames,
+expired / revoked tokens (401 pause, batch 401), duplicates (byte-identical,
+altered-with-same-id, concurrent identical uploads, batch replays), corrupt and
+torn queue files, database failure after awards (retry completes without
+re-awarding), unavailable rank DB (retryable 503), manipulated payloads (bad
+types, CHAT, seasonal worlds, oversized fields), old plugin ↔ new relay and new
+plugin ↔ old relay.
 
-## 5. Roadmap (remaining, in priority order)
+Not verified here: an in-game login session, the Discord admin pages in a
+browser, the Render and Vercel deployments. See `docs/TESTING.md` §4 for the
+checklist that needs a Jagex login or Discord admin.
 
-These are scoped, not done. Each needs either a production deploy, a member
-account in game, or a product decision.
+## 6. Known limitations
 
-1. **Deploy** relay `dev/plugin-2.0` to Render, then website, then submit the
-   plugin (order matters: the plugin's `eventId` is harmless to the old relay,
-   but the admin card wants the new relay feed).
-2. **Server-side verification labels.** Tag stored events as *client-reported*
-   vs *verified* (e.g. hiscores-confirmed levels/KC via WOM or the OSRS
-   hiscores, collection-log totals via TempleOSRS) and show the label on the
-   website activity feed and bingo review.
-3. **Live activity feed** on the website from `reval_client_events` (public
-   projection: RSN, type, item, time — opt-out per member).
-4. **Bingo evidence**: attach the outbox `eventId` to bingo submissions so
-   admins can trace a tile to the exact client event; show pending/rejected
-   reasons in the panel's tile view.
-5. **Batch endpoint** (`POST /reval-webhook/batch`, ≤ 20 events) to drain long
-   backlogs in one request; the outbox already orders and bounds them.
-6. **Multiple linked characters view** in the panel (server already binds many
-   hashes per member).
-7. **Admin moderation actions** for rejected events and manual corrections,
-   audited through the existing `nl_audit_log`.
-8. **Weekly digest** (points this week/month, rank ETA) — the data exists in the
-   ledger; needs an endpoint and a panel card.
+- WOM corroboration only covers levels and boss kill counts and depends on the
+  member's WOM profile being updated; other events stay *client-reported*
+  unless staff confirm them. There is no independent source for drops or pets.
+- The website feed polls every 15 s (Vercel functions cannot hold a
+  long-lived stream cheaply); the relay and CDN cache 5 s.
+- Weekly standings count positive ledger entries except maintenance, in UTC
+  ISO weeks.
+- Voiding removes ledger awards keyed to the event. One-time milestone awards
+  that a later sync would grant anyway (achievement keys) are not reversed.
+- Relay health history is sampled by the Discord worker; if the worker itself is
+  down there are no samples for that hour (shown as a gap).

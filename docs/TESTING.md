@@ -73,3 +73,49 @@ Logs: `~/.runelite/logs/client.log`, filter `com.revalclan`.
 - Production log from the same morning showed several `Read timed out`
   webhook failures, which the outbox now retries instead of losing.
 - Not covered: an in-game login (needs a member's Jagex account).
+
+### Recorded smoke run, phase 2 (2026-11-29 15:30 UTC, same machine)
+
+- Dev client built from `dev/plugin-2.0` (2.20.1-nightlegion.4) started against
+  the production relay: `NightLegion plugin started!`, panel with the new
+  Activity tab and status strip built, no errors from `com.revalclan`.
+- One persisted session summary from an earlier run was re-sent once and got a
+  400 from the production relay; it is kept locally (pre-existing upstream
+  behaviour for non-403 refusals, one request per launch).
+- Not logged in, so no game events, Activity data or batch drain were exercised
+  live; those paths are covered against the real relay fixture
+  (`RelayEndToEndTest`) and by unit tests.
+
+## 4. Checks that need Him (Jagex login or Discord admin)
+
+Run after the relay is deployed (`dev/plugin-2.0` of NightLegionBot), using
+`./gradlew runClient` on this branch.
+
+**In game (Jagex login, a linked clan character)**
+1. Log in. Status strip: *Connecting* → *Connected*; no chat warning.
+2. Activity tab: *This week*, *Weekly top 10*, *Recent activity*, *Linked
+   characters* load; your character shows *(logged in)* and no Unlink button.
+3. Trigger a tracked event (level-up, clue, quest step, collection log slot):
+   it appears in *Recent activity* after Refresh with *client-reported* and its
+   points; it appears on `/activity` within ~20 s.
+4. Untick *Show my activity on the website*: the event disappears from
+   `/activity` on the next poll; tick it again.
+5. Turn the network off, trigger two events, turn it on: strip shows
+   *Reconnecting · 2 queued*, then *Connected · 0 queued* (one batch request in
+   the log).
+6. Log in on a second linked character: the first character shows an Unlink
+   button on the second; unlink it, confirm it disappears.
+7. Toggle *Weekly digest* off/on in settings (digest arrives on the first tick
+   after Monday 00:00 UTC).
+
+**Website (Discord admin, owner)**
+1. Set `NIGHTLEGION_ADMIN_API_KEY` (same 32+ char value) on Render and on the
+   Vercel preview, redeploy both.
+2. `/admin?section=plugin`: Overview shows your client and version; Health
+   history fills hourly.
+3. Moderation → *all*: Confirm one event → it shows *Verified* on `/activity`.
+4. Void a test event with a reason → points drop by the shown amount; the
+   relay Audit tab and `/admin?section=activity` both list it.
+5. Characters: search your RSN; Users: your Discord name and version.
+6. As an editor (non-owner) account: Void, Unlink and points correction are
+   absent or refused with 403.
