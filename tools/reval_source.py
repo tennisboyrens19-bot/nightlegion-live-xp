@@ -100,18 +100,26 @@ def scoped_fixes(path, source):
 import com.revalclan.util.ClanRanks;
 import net.runelite.api.clan.ClanChannel;
 import net.runelite.api.clan.ClanChannelMember;
+import net.runelite.api.clan.ClanSettings;
+import net.runelite.api.clan.ClanTitle;
 import java.util.ArrayList;
 import java.util.List;
 ''')
         source=one(source, '\t\t\t\tslim.put("syncFingerprint", fingerprint);', '''\t\t\t\tslim.put("syncFingerprint", fingerprint);
 \t\t\t\tif (data.containsKey("currentClanRank")) slim.put("currentClanRank", data.get("currentClanRank"));
+\t\t\t\tif (data.containsKey("currentClanRankTitle")) slim.put("currentClanRankTitle", data.get("currentClanRankTitle"));
 \t\t\t\tif (data.containsKey("clanRoster")) slim.put("clanRoster", data.get("clanRoster"));''')
         source=one(source, '\t\tdata.put("clogPersonalBests", clogPersonalBestCapture.sync());', '''\t\tdata.put("clogPersonalBests", clogPersonalBestCapture.sync());
 \t\tClanChannel clan = client.getClanChannel();
 \t\tString localName = client.getLocalPlayer() != null ? client.getLocalPlayer().getName() : null;
 \t\tif (clan != null && localName != null) {
 \t\t\tClanChannelMember localMember = clan.findMember(localName);
-\t\t\tif (localMember != null) data.put("currentClanRank", localMember.getRank().toString());
+\t\t\tClanSettings clanSettings = client.getClanSettings();
+\t\t\tif (localMember != null) {
+\t\t\t\tdata.put("currentClanRank", localMember.getRank().toString());
+\t\t\t\tClanTitle localTitle = clanSettings != null ? clanSettings.titleForRank(localMember.getRank()) : null;
+\t\t\t\tif (localTitle != null && localTitle.getName() != null) data.put("currentClanRankTitle", localTitle.getName());
+\t\t\t}
 \t\t\tif (ClanRanks.isDeputyOwnerPlus(client)) {
 \t\t\t\tList<Map<String, Object>> roster = new ArrayList<>();
 \t\t\t\tfor (ClanChannelMember member : clan.getMembers()) {
@@ -119,6 +127,8 @@ import java.util.List;
 \t\t\t\t\tMap<String, Object> row = new HashMap<>();
 \t\t\t\t\trow.put("rsn", member.getName());
 \t\t\t\t\trow.put("rank", member.getRank().toString());
+\t\t\t\t\tClanTitle title = clanSettings != null ? clanSettings.titleForRank(member.getRank()) : null;
+\t\t\t\t\tif (title != null && title.getName() != null) row.put("rankTitle", title.getName());
 \t\t\t\t\troster.add(row);
 \t\t\t\t}
 \t\t\t\tdata.put("clanRoster", roster);

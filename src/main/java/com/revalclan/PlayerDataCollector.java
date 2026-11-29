@@ -12,6 +12,8 @@ import com.revalclan.util.Worlds;
 import com.revalclan.util.ClanRanks;
 import net.runelite.api.clan.ClanChannel;
 import net.runelite.api.clan.ClanChannelMember;
+import net.runelite.api.clan.ClanSettings;
+import net.runelite.api.clan.ClanTitle;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
@@ -82,6 +84,7 @@ public class PlayerDataCollector {
 				slim.put("player", data.get("player"));
 				slim.put("syncFingerprint", fingerprint);
 				if (data.containsKey("currentClanRank")) slim.put("currentClanRank", data.get("currentClanRank"));
+				if (data.containsKey("currentClanRankTitle")) slim.put("currentClanRankTitle", data.get("currentClanRankTitle"));
 				if (data.containsKey("clanRoster")) slim.put("clanRoster", data.get("clanRoster"));
 				data = slim;
 			}
@@ -108,7 +111,12 @@ public class PlayerDataCollector {
 		String localName = client.getLocalPlayer() != null ? client.getLocalPlayer().getName() : null;
 		if (clan != null && localName != null) {
 			ClanChannelMember localMember = clan.findMember(localName);
-			if (localMember != null) data.put("currentClanRank", localMember.getRank().toString());
+			ClanSettings clanSettings = client.getClanSettings();
+			if (localMember != null) {
+				data.put("currentClanRank", localMember.getRank().toString());
+				ClanTitle localTitle = clanSettings != null ? clanSettings.titleForRank(localMember.getRank()) : null;
+				if (localTitle != null && localTitle.getName() != null) data.put("currentClanRankTitle", localTitle.getName());
+			}
 			if (ClanRanks.isDeputyOwnerPlus(client)) {
 				List<Map<String, Object>> roster = new ArrayList<>();
 				for (ClanChannelMember member : clan.getMembers()) {
@@ -116,6 +124,8 @@ public class PlayerDataCollector {
 					Map<String, Object> row = new HashMap<>();
 					row.put("rsn", member.getName());
 					row.put("rank", member.getRank().toString());
+					ClanTitle title = clanSettings != null ? clanSettings.titleForRank(member.getRank()) : null;
+					if (title != null && title.getName() != null) row.put("rankTitle", title.getName());
 					roster.add(row);
 				}
 				data.put("clanRoster", roster);
