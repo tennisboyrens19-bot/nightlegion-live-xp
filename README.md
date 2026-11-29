@@ -65,11 +65,18 @@ by test fixtures. Those tests are not a live in-game acceptance test.
 
 ## Release status
 
-Candidate version: `2.20.1-nightlegion.2`. Native `/plugin/...`,
-`/reval-webhook` and `/event-filters` routes on the paired NightLegion server are
-required BEFORE this client is released. The separate historical-activity-data
+Candidate version: `2.20.1-nightlegion.3` (NightLegion 2.0). Deploy the paired
+NightLegionBot `dev/plugin-2.0` relay first: the client works against the
+current relay, but the idempotency guard, renamed-session replays and the
+plugin-health feed are server-side. The separate historical-activity-data
 migration requires a verified private backup and explicit application; code
 submission does not run it.
+
+2.0 documentation:
+- `docs/PLUGIN_2.0.md` — audit, architecture, verification and roadmap
+- `docs/TESTING.md` — unit, end-to-end and RuneLite dev-client workflow
+- `docs/DATA_COLLECTION.md` — what is collected and why
+- `docs/PLUGIN_HUB_SUBMISSION.md` — the Plugin Hub update, ready to file
 
 The LICENSE and LICENSES directory retain the upstream BSD and third-party
 notices. Older LIVEON/TRANSLATION/migration documents describe historical
