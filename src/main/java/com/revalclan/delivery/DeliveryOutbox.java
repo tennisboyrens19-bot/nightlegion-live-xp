@@ -1,6 +1,9 @@
 package com.revalclan.delivery;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -40,10 +43,23 @@ public class DeliveryOutbox {
 	public interface Transport {
 		/** Async. Must invoke {@code done} exactly once with an HTTP status or an error. */
 		void send(String payloadJson, byte[] screenshot, Callback done);
+
+		/**
+		 * Async. POSTs {@code {"events":[...]}} to the batch endpoint and invokes
+		 * {@code done} once with the status and response body. Transports
+		 * without batch support answer 404 and the outbox sends one by one.
+		 */
+		default void sendBatch(String batchJson, BatchCallback done) {
+			done.done(404, null, null, null);
+		}
 	}
 
 	public interface Callback {
 		void done(int status, Exception error, String retryAfter);
+	}
+
+	public interface BatchCallback {
+		void done(int status, Exception error, String retryAfter, String body);
 	}
 
 	static final long BASE_BACKOFF_MS = 5_000;
@@ -53,6 +69,10 @@ public class DeliveryOutbox {
 	static final int MAX_ENTRIES = 500;
 	/** Minimum gap between two sends while draining a backlog (simple client-side rate limit). */
 	static final long SEND_SPACING_MS = 400;
+	/** Most events sent in one batch request (the relay accepts up to 10). */
+	static final int MAX_BATCH = 10;
+	/** After the relay reports no batch endpoint, re-probe it this rarely. */
+	static final long BATCH_REPROBE_MS = 6 * 60 * 60_000L;
 
 	private final Gson gson;
 	private final OutboxStore store;
@@ -65,6 +85,8 @@ public class DeliveryOutbox {
 	private final Map<String, OutboxEntry> entries = new LinkedHashMap<>();
 	private boolean inFlight;
 	private long lastSendAt;
+	/** 0 = batch endpoint believed available; otherwise when to probe it again. */
+	private long batchUnsupportedUntil;
 
 	// ── Read from the client thread, written on the executor ─────────────
 	private volatile long nextDueAt = Long.MAX_VALUE;
@@ -194,13 +216,81 @@ public class DeliveryOutbox {
 			nextDueAt = lastSendAt + SEND_SPACING_MS;
 			return;
 		}
+		List<OutboxEntry> due = new ArrayList<>();
 		for (OutboxEntry entry : entries.values()) {
 			if (entry.accountHash == accountHash && entry.nextAttemptAt <= now) {
-				attempt(entry, null);
-				return;
+				due.add(entry);
+				if (due.size() >= MAX_BATCH) break;
 			}
 		}
+		if (due.size() >= 2 && now >= batchUnsupportedUntil) {
+			attemptBatch(due);
+			return;
+		}
+		if (!due.isEmpty()) {
+			attempt(due.get(0), null);
+			return;
+		}
 		recomputeDue();
+	}
+
+	/** Backlog drain: one request for up to MAX_BATCH stored payloads, each byte-identical. */
+	private void attemptBatch(List<OutboxEntry> batch) {
+		inFlight = true;
+		lastSendAt = clock.getAsLong();
+		StringBuilder json = new StringBuilder("{\"events\":[");
+		for (int i = 0; i < batch.size(); i++) {
+			if (i > 0) json.append(',');
+			json.append(batch.get(i).payloadJson);
+			batch.get(i).attempts++;
+		}
+		json.append("]}");
+		try {
+			transport.sendBatch(json.toString(),
+				(status, error, retryAfter, body) -> run(() -> onBatchResult(batch, status, error, retryAfter, body)));
+		} catch (Exception e) {
+			onBatchResult(batch, 0, e, null, null);
+		}
+	}
+
+	private void onBatchResult(List<OutboxEntry> batch, int status, Exception error, String retryAfter, String body) {
+		long now = clock.getAsLong();
+		if (error == null && (status == 404 || status == 405 || status == 501)) {
+			// Older relay: no batch endpoint. Not a failed delivery, nothing is lost.
+			inFlight = false;
+			for (OutboxEntry entry : batch) entry.attempts = Math.max(0, entry.attempts - 1);
+			batchUnsupportedUntil = now + BATCH_REPROBE_MS;
+			attempt(batch.get(0), null);
+			return;
+		}
+		JsonArray results = error == null && status >= 200 && status < 300 ? parseResults(body) : null;
+		if (results == null || results.size() != batch.size()) {
+			// Whole request failed (or an unreadable reply): treat each like a failed single send.
+			if (error == null && status >= 200 && status < 300) status = 502;
+			for (int i = 0; i < batch.size(); i++) {
+				inFlight = true;
+				onResult(batch.get(i), status, error, retryAfter);
+			}
+			return;
+		}
+		for (int i = 0; i < batch.size(); i++) {
+			JsonElement row = results.get(i);
+			int eventStatus = row.isJsonObject() && row.getAsJsonObject().has("status")
+				? row.getAsJsonObject().get("status").getAsInt() : 502;
+			inFlight = true;
+			onResult(batch.get(i), eventStatus, null, null);
+		}
+	}
+
+	private JsonArray parseResults(String body) {
+		if (body == null) return null;
+		try {
+			JsonObject root = gson.fromJson(body, JsonObject.class);
+			JsonObject data = root.has("data") && root.get("data").isJsonObject() ? root.getAsJsonObject("data") : root;
+			return data.has("results") && data.get("results").isJsonArray() ? data.getAsJsonArray("results") : null;
+		} catch (Exception e) {
+			return null;
+		}
 	}
 
 	private void attempt(OutboxEntry entry, byte[] screenshot) {

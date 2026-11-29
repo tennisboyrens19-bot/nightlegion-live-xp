@@ -149,6 +149,63 @@ public class RelayEndToEndTest {
 		assertFalse("no RSNs in the public feed", body.contains(RSN));
 	}
 
+	@Test
+	public void backlogDrainsThroughTheRealBatchEndpointWithoutDoubleScoring() throws Exception {
+		WebhookService webhook = new WebhookService();
+		inject(webhook, "httpClient", http);
+		inject(webhook, "gson", gson);
+		inject(webhook, "health", health);
+		List<String> batches = Collections.synchronizedList(new ArrayList<>());
+		outbox.useTransport(new DeliveryOutbox.Transport() {
+			@Override
+			public void send(String payload, byte[] shot, DeliveryOutbox.Callback done) {
+				wire.add(payload);
+				done.done(503, null, null); // relay "down" while the backlog builds
+			}
+
+			@Override
+			public void sendBatch(String batch, DeliveryOutbox.BatchCallback done) {
+				batches.add(batch);
+				webhook.sendBatch(batch, done);
+			}
+		});
+		for (int i = 0; i < 3; i++) {
+			Map<String, Object> pet = new HashMap<>();
+			pet.put("eventType", "PET");
+			pet.put("eventTimestamp", now.get() + i);
+			pet.put("accountHash", HASH);
+			pet.put("username", RSN);
+			pet.put("petName", "Olmlet");
+			pet.put("obtained", true);
+			outbox.submit("PET", HASH, pet, null);
+			await(() -> health.snapshot().pending >= 1, "queued");
+			now.addAndGet(DeliveryOutbox.SEND_SPACING_MS);
+		}
+		await(() -> health.snapshot().pending == 3, "backlog of three");
+		now.addAndGet(DeliveryOutbox.MAX_BACKOFF_MS * 2);
+		await(() -> {
+			outbox.onTick(HASH, true);
+			return health.snapshot().pending == 0;
+		}, "batch drained");
+		assertEquals(1, batches.size());
+
+		// The whole batch is replayed (lost response): every event is a duplicate.
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (GZIPOutputStream gzip = new GZIPOutputStream(bytes)) {
+			gzip.write(batches.get(0).getBytes(StandardCharsets.UTF_8));
+		}
+		Request request = new Request.Builder().url(relay.resolve("/reval-webhook/batch"))
+			.header("Content-Encoding", "gzip").post(RequestBody.create(JSON, bytes.toByteArray())).build();
+		try (Response response = http.newCall(request).execute()) {
+			String body = response.body().string();
+			assertEquals(body, 200, response.code());
+			JsonObject data = gson.fromJson(body, JsonObject.class).getAsJsonObject("data");
+			for (int i = 0; i < 3; i++) {
+				assertTrue(body, data.getAsJsonArray("results").get(i).getAsJsonObject().get("duplicate").getAsBoolean());
+			}
+		}
+	}
+
 	private JsonObject post(String path, String json) throws IOException {
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 		try (GZIPOutputStream gzip = new GZIPOutputStream(bytes)) {

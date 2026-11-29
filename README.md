@@ -65,7 +65,7 @@ by test fixtures. Those tests are not a live in-game acceptance test.
 
 ## Release status
 
-Candidate version: `2.20.1-nightlegion.3` (NightLegion 2.0). Deploy the paired
+Candidate version: `2.20.1-nightlegion.4` (NightLegion 2.0). Deploy the paired
 NightLegionBot `dev/plugin-2.0` relay first: the client works against the
 current relay, but the idempotency guard, renamed-session replays and the
 plugin-health feed are server-side. The separate historical-activity-data

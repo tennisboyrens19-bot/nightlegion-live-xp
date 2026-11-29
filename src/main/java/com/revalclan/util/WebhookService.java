@@ -66,6 +66,46 @@ public class WebhookService implements DeliveryOutbox.Transport {
 		});
 	}
 
+	/** Outbox backlog transport: several stored payloads in one gzip request. */
+	@Override
+	public void sendBatch(String batchJson, DeliveryOutbox.BatchCallback done) {
+		final Request request;
+		try {
+			request = new Request.Builder()
+				.url(WEBHOOK_URL + "/batch")
+				.addHeader("User-Agent", PluginVersion.userAgent())
+				.addHeader("Content-Type", "application/json")
+				.addHeader("Content-Encoding", "gzip")
+				.post(RequestBody.create(JSON, gzip(batchJson.getBytes(StandardCharsets.UTF_8))))
+				.build();
+		} catch (IOException e) {
+			done.done(0, e, null, null);
+			return;
+		}
+		httpClient.newCall(request).enqueue(new Callback() {
+			@Override
+			public void onFailure(Call call, IOException e) {
+				log.debug("NightLegion batch delivery failed: {}", e.getMessage());
+				done.done(0, e, null, null);
+			}
+
+			@Override
+			public void onResponse(Call call, Response response) {
+				try (response) {
+					ResponseBody body = response.body();
+					String text = null;
+					try {
+						text = body == null ? null : body.string();
+					} catch (IOException e) {
+						done.done(0, e, null, null);
+						return;
+					}
+					done.done(response.code(), null, response.header("Retry-After"), text);
+				}
+			}
+		});
+	}
+
 	private Request buildRequest(byte[] payload, byte[] screenshotJpeg) {
 		Request.Builder request = new Request.Builder()
 			.url(WEBHOOK_URL)

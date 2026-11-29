@@ -30,16 +30,18 @@ OWNED_REASONS = {
     JAVA + 'delivery/SyncProblemNotifier.java': 'One-shot chat warnings for broken links and long outages.',
     JAVA + 'ui/components/ConnectionStatusBar.java': 'Side panel connection strip and website links.',
     JAVA + 'util/NotificationCategory.java': 'Per-category notification toggles.',
+    JAVA + 'api/CompanionApi.java': 'Member activity, weekly standings, linked characters and sharing (same relay, same auth).',
+    JAVA + 'ui/ActivityPanel.java': 'Activity tab: week, weekly top 10, recent activity with verification labels, characters.',
 }
 
 # Upstream files changed by 2.0 (on top of any earlier adaptation they had).
 SEAM_REASONS = {
-    JAVA + 'RevalClanPlugin.java': 'Outbox lifecycle, tick drain, sync warnings, status strip and profile-link wiring.',
-    JAVA + 'RevalClanConfig.java': 'Notification category section.',
+    JAVA + 'RevalClanPlugin.java': 'Outbox lifecycle, tick drain, sync warnings, status strip, Activity tab and profile-link wiring.',
+    JAVA + 'RevalClanConfig.java': 'Notification category section, weekly digest toggle.',
     JAVA + 'notifiers/BaseNotifier.java': 'Route fire-and-forget achievement/drop events through the outbox.',
-    JAVA + 'util/WebhookService.java': 'Outbox transport and connection-health reporting.',
+    JAVA + 'util/WebhookService.java': 'Outbox transport (single and batch) and connection-health reporting.',
     JAVA + 'util/AnnouncementService.java': 'Category filter and burst cap; muted notifications still acknowledged.',
-    JAVA + 'ui/RevalPanel.java': 'Host the connection status strip.',
+    JAVA + 'ui/RevalPanel.java': 'Host the connection status strip and the Activity tab.',
     JAVA + 'session/SessionTracker.java': 'Stop cross-replaying summaries the relay refused (403); retry on own login.',
     JAVA + 'session/SessionStore.java': 'foreignReplayRejected flag on persisted sessions.',
 }

@@ -1,6 +1,7 @@
 package com.revalclan.ui;
 
 import com.revalclan.RevalClanConfig;
+import com.revalclan.api.CompanionApi;
 import com.revalclan.api.RevalApiService;
 import com.revalclan.ui.admin.AdminDashboardPanel;
 import com.revalclan.ui.admin.AdminLoginPanel;
@@ -48,6 +49,7 @@ public class RevalPanel extends PluginPanel {
 	@Getter private final CompetitionsPanel competitionsPanel;
 	@Getter private final EventsPanel eventsPanel;
 	@Getter private final DiaryPanel diaryPanel;
+	@Getter private final ActivityPanel activityPanel;
 
 	private JLabel infoButton;
 	private JLabel discordIcon;
@@ -60,6 +62,7 @@ public class RevalPanel extends PluginPanel {
 	private JButton achievementsTab;
 	private JButton competitionsTab;
 	private JButton diaryTab;
+	private JButton activityTab;
 	private String selectedTab = "PROFILE";
 	// Accessed only on the EDT. Public data survives validated login changes.
 	private final Map<String, Runnable> publicLoads = new HashMap<>();
@@ -93,6 +96,7 @@ public class RevalPanel extends PluginPanel {
 		competitionsPanel = new CompetitionsPanel();
 		eventsPanel = new EventsPanel();
 		diaryPanel = new DiaryPanel();
+		activityPanel = new ActivityPanel();
 		cardLayout = new CardLayout();
 		contentPanel = new JPanel(cardLayout) {
 			@Override
@@ -109,6 +113,7 @@ public class RevalPanel extends PluginPanel {
 		contentPanel.add(competitionsPanel, "COMPETITIONS");
 		contentPanel.add(eventsPanel, "EVENTS");
 		contentPanel.add(diaryPanel, "DIARY");
+		contentPanel.add(activityPanel, "ACTIVITY");
 		JPanel header = createHeader();
 		JPanel navBar = createNavBar();
 
@@ -171,8 +176,8 @@ public class RevalPanel extends PluginPanel {
 		row2.add(Box.createRigidArea(new Dimension(4, 0)));
 		row2.add(competitionsTab);
 
-		// Third row: Diary
-		JPanel row3 = new JPanel(new GridLayout(1, 1, 4, 0));
+		// Third row: Diary, Activity
+		JPanel row3 = new JPanel(new GridLayout(1, 2, 4, 0));
 		row3.setOpaque(false);
 		row3.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
 
@@ -180,6 +185,11 @@ public class RevalPanel extends PluginPanel {
 		diaryTab.addActionListener(e -> selectTab("DIARY"));
 
 		row3.add(diaryTab);
+
+		activityTab = createTabButton("Activity");
+		activityTab.setToolTipText("Your week, recent activity and linked characters");
+		activityTab.addActionListener(e -> selectTab("ACTIVITY"));
+		row3.add(activityTab);
 
 		navBar.add(row1);
 		navBar.add(Box.createRigidArea(new Dimension(0, 4)));
@@ -290,6 +300,7 @@ public class RevalPanel extends PluginPanel {
 		styleTab(achievementsTab, "ACHIEVEMENTS".equals(selectedTab));
 		styleTab(competitionsTab, "COMPETITIONS".equals(selectedTab));
 		styleTab(diaryTab, "DIARY".equals(selectedTab));
+		styleTab(activityTab, "ACTIVITY".equals(selectedTab));
 	}
 
 	private void styleTab(JButton tab, boolean active) {
@@ -417,6 +428,7 @@ public class RevalPanel extends PluginPanel {
 		memberLoads.put("COMPETITIONS", competitionsPanel::refresh);
 		memberClickLoads.put("EVENTS", eventsPanel::load);
 		memberLoads.put("DIARY", diaryPanel::refresh);
+		memberClickLoads.put("ACTIVITY", activityPanel::refresh);
 
 		adminManager = new AdminManager();
 
@@ -470,6 +482,11 @@ public class RevalPanel extends PluginPanel {
 		});
 	}
 
+	/** NightLegion 2.0 member endpoints for the Activity tab. */
+	public void attachCompanion(CompanionApi companionApi) {
+		SwingUtilities.invokeLater(() -> activityPanel.init(companionApi));
+	}
+
 	/** Display name for the website profile link; null on logout. */
 	public void setProfileName(String name) {
 		SwingUtilities.invokeLater(() -> {
@@ -489,6 +506,7 @@ public class RevalPanel extends PluginPanel {
 		SwingUtilities.invokeLater(() -> {
 			clanValidated = true;
 			memberTabsLoaded.clear();
+			activityPanel.onLoggedIn();
 			rankingPanel.resetSession();
 			publicLoads.put("RANKING", rankingPanel::load);
 			profilePanel.refresh();
@@ -508,6 +526,7 @@ public class RevalPanel extends PluginPanel {
 			achievementsPanel.onLoggedOut();
 			eventsPanel.onLoggedOut();
 			diaryPanel.onLoggedOut();
+			activityPanel.onLoggedOut();
 			if (adminButton != null) adminButton.setAdmin(false);
 		});
 	}

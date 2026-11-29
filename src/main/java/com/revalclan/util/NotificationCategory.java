@@ -17,6 +17,7 @@ public enum NotificationCategory {
 	EVENT,
 	CLAN_DROP,
 	ACHIEVEMENT,
+	DIGEST,
 	ANNOUNCEMENT;
 
 	public static NotificationCategory classify(Notification notification) {
@@ -49,6 +50,7 @@ public enum NotificationCategory {
 			case EVENT: return config.notifyEvents();
 			case CLAN_DROP: return config.notifyClanDrops();
 			case ACHIEVEMENT: return config.notifyAchievements();
+			case DIGEST: return config.notifyDigest();
 			case ANNOUNCEMENT:
 			default: return config.notifyAnnouncements();
 		}

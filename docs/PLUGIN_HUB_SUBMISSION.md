@@ -1,4 +1,4 @@
-# Plugin Hub update — NightLegion 2.20.1-nightlegion.3
+# Plugin Hub update — NightLegion 2.20.1-nightlegion.4
 
 Prepared, not filed. Filing pushes code to GitHub and opens a public PR on
 `runelite/plugin-hub`, so it waits for an explicit go-ahead.

@@ -200,14 +200,19 @@ public interface RevalClanConfig extends Config {
 		section = categoriesSection, position = 6)
 	default boolean notifyAnnouncements() { return true; }
 
+	@ConfigItem(keyName = "notifyDigest", name = "Weekly digest",
+		description = "Your points and clan position for the week that just ended, once a week",
+		section = categoriesSection, position = 7)
+	default boolean notifyDigest() { return true; }
+
 	@ConfigItem(keyName = "notifySyncProblems", name = "Sync problems",
 		description = "Warn in chat when your token stops working or events cannot be delivered for a while",
-		section = categoriesSection, position = 7)
+		section = categoriesSection, position = 8)
 	default boolean notifySyncProblems() { return true; }
 
 	@ConfigItem(keyName = "maxNotificationsPerBatch", name = "Max messages at once",
 		description = "Show at most this many NightLegion notifications at once; the rest are summarised in one line",
-		section = categoriesSection, position = 8)
+		section = categoriesSection, position = 9)
 	default int maxNotificationsPerBatch() { return 4; }
 
 }

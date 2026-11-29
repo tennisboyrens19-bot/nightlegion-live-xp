@@ -157,6 +157,7 @@ public class RevalClanPlugin extends Plugin {
 	@Inject	private DeliveryOutbox deliveryOutbox;
 	@Inject	private WebhookService webhookService;
 	@Inject	private SyncHealth syncHealth;
+	@Inject	private com.revalclan.api.CompanionApi companionApi;
 	@Inject	private SyncProblemNotifier syncProblemNotifier;
 
 
@@ -224,6 +225,7 @@ public class RevalClanPlugin extends Plugin {
 				rankIconResolver);
 			revalPanel.getEventsPanel().setLeaguesBingoPanel(injector.getInstance(LeaguesBingoPanel.class));
 			revalPanel.attachConnectionStatus(syncHealth);
+			revalPanel.attachCompanion(companionApi);
 			revalPanel.setOnSyncGuide(() -> {
 				syncGuide.arm();
 				clientThread.invoke(() -> {
