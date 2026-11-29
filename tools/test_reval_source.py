@@ -119,7 +119,23 @@ class SourceParityMutationTest(unittest.TestCase):
 
     def test_removed_session_failure_release_fails_the_cli(self):
         self.assert_runtime_mutation_rejected('session/SessionTracker.java',
-            b'error -> confirmDelivered(id, null));', b'error -> {});')
+            b'\t\t\t\tconfirmDelivered(id, null);\n', b'')
+
+    def test_unrelated_code_in_nightlegion_2_0_file_fails_the_cli(self):
+        self.add_unrelated_field(reval_source.JAVA+'delivery/DeliveryOutbox.java')
+        with self.assertRaisesRegex(AssertionError, 'Unapproved upstream deviations:.*DeliveryOutbox.java'):
+            self.check()
+
+    def test_removed_outbox_account_scope_fails_the_cli(self):
+        self.assert_runtime_mutation_rejected('delivery/DeliveryOutbox.java',
+            b'if (entry.accountHash == accountHash && entry.nextAttemptAt <= now) {',
+            b'if (entry.nextAttemptAt <= now) {')
+
+    def test_unpinned_extra_runtime_file_fails_the_cli(self):
+        extra = self.root/(reval_source.JAVA+'delivery/Sneaky.java')
+        extra.write_text('package com.revalclan.delivery; class Sneaky {}')
+        with self.assertRaisesRegex(AssertionError, 'Sneaky.java'):
+            self.check()
 
     def test_removed_api_account_generation_guard_fails_the_cli(self):
         self.assert_runtime_mutation_rejected('api/RevalApiService.java',

@@ -4,6 +4,7 @@ import argparse, hashlib, io, json, pathlib, re, shutil, tarfile, urllib.request
 from reval_account_fixes import adapt_profile_account_boundary
 from reval_sync_fixes import FIXES as SYNC_FIXES, adapt_sync
 from reval_acceptance_fixes import FIXES as ACCEPTANCE_FIXES, adapt_acceptance
+import nightlegion_2_0 as NL2
 
 COMMIT = '179faa521b14e4541151effd0f5d28f12ec89597'
 ARCHIVE_SHA256 = '65972faa05010ecf641772ea3f25490235d35f13da8c2da6648decd7638c6f8a'
@@ -321,15 +322,20 @@ def verify(files, root=ROOT):
     """Verify a whole runtime tree. Shared by the CLI and negative mutation tests."""
     scope={p:b for p,b in files.items() if p.startswith('src/main/') or p=='LICENSE' or p.startswith('LICENSES/')}
     actual={p.relative_to(root).as_posix() for p in (root/'src/main').rglob('*') if p.is_file()}
-    expected={p for p in scope if p.startswith('src/main/')}|{AUTH_PATH}
+    expected={p for p in scope if p.startswith('src/main/')}|{AUTH_PATH}|set(NL2.OWNED)
     if actual!=expected:raise AssertionError({'missing':sorted(expected-actual),'extra':sorted(actual-expected)})
     mismatches=[];identical=[];raw_identical=[];branding_only=[];auth_seams=[];filepath_seams=[];bug_fixes=[]
     if hashlib.sha256(normalized(AUTH_PATH, (root/AUTH_PATH).read_bytes())).hexdigest()!=AUTH_SHA256:
         mismatches.append(AUTH_PATH)
     if hashlib.sha256((root/ICON).read_bytes()).hexdigest()!=ICON_SHA256:
         mismatches.append(ICON)
+    # 2.0 files and seams are pinned by reviewed hash; any other edit still fails.
+    mismatches.extend(NL2.verify(root))
+    nl2_seams=[]
     for p,b in scope.items():
         if p==ICON:continue
+        if p in NL2.SEAMS:
+            nl2_seams.append(p);continue
         raw=(root/p).read_bytes()
         got=normalized(p, raw)
         if p==FILEPATH_PATH:
@@ -353,6 +359,7 @@ def verify(files, root=ROOT):
         'addedAuthenticationOnly':[AUTH_PATH],'authenticationSourceSha256':AUTH_SHA256,
         'missing':[],'unexpectedRuntimeFiles':[],
         'modifiedAsset':ICON,'assetSha256':hashlib.sha256((root/ICON).read_bytes()).hexdigest(),
+        'nightlegion2Owned':NL2.OWNED_REASONS,'nightlegion2Seams':{p:NL2.SEAM_REASONS[p] for p in nl2_seams},
         'unlistedUpstreamDeviationsRejected':True,'backendParityNotProvedByThisCheck':True}
 
 def main(argv=None):
@@ -363,15 +370,16 @@ def main(argv=None):
         # Delete only the old client runtime source/assets. Never touches a DB/user file.
         auth=(ROOT/AUTH_PATH).read_bytes()
         filepath_store=(ROOT/FILEPATH_PATH).read_bytes()
-        if hashlib.sha256(filepath_store).hexdigest()!=FILEPATH_SHA256: raise ValueError('Unexpected Filepath SessionStore')
+        if FILEPATH_PATH not in NL2.SEAMS and hashlib.sha256(filepath_store).hexdigest()!=FILEPATH_SHA256: raise ValueError('Unexpected Filepath SessionStore')
         icon_path = ROOT/ICON
         if not icon_path.exists(): icon_path=ROOT/'src/main/resources/com/revalclan/ui/assets/nightlegion.png'
         icon=icon_path.read_bytes()
         if hashlib.sha256(icon).hexdigest()!=ICON_SHA256: raise ValueError('Unexpected NightLegion icon')
+        nl2={p:(ROOT/p).read_bytes() for p in {**NL2.OWNED,**NL2.SEAMS} if (ROOT/p).is_file()}
         shutil.rmtree(ROOT/'src/main')
         for p,b in scope.items():
             target=ROOT/p;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(adapted(p,b))
-        for p,b in ((AUTH_PATH,auth),(FILEPATH_PATH,filepath_store),(ICON,icon)):
+        for p,b in ((AUTH_PATH,auth),(FILEPATH_PATH,filepath_store),(ICON,icon),*nl2.items()):
             target=ROOT/p;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(b)
         # Old adaptation tests assert removed code; replace with the upstream launcher
         # and explicit authentication/protocol/parity tests, kept separately.

@@ -80,6 +80,7 @@ Defects and gaps found:
 | Plugin unit + integration tests (`./gradlew build`) | 178 run, 0 failed, 1 skipped without a relay (147 before 2.0) |
 | Relay tests (`pytest tests`) | 241 passed, 649 subtests (228 before) |
 | Plugin ↔ real relay end-to-end (`RelayEndToEndTest`) | passed: drop → retry → stored → lost-response replay = duplicate, 0 awards → health feed with no identities |
+| Upstream-parity gate (`tools/reval_source.py`) + its mutation suite | passes; 36/36 mutation tests, including tamper tests for 2.0 files. 2.0 files are pinned by reviewed hash in `tools/nightlegion_2_0.py` (re-pin with `--pin` after a reviewed change) |
 | Website `lint`, `typecheck`, `npm test`, `next build` | clean; 396 passed, 0 failed, 9 skipped (DB integration) |
 | RuneLite dev client (production relay) | started clean twice; found and fixed the session 403 replay storm (A9), see `docs/TESTING.md` §3 |
 

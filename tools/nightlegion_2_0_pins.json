@@ -1,0 +1,18 @@
+{
+  "src/main/java/com/revalclan/RevalClanConfig.java": "a67bded90adf2a75efeb9f14a95154941dc5de1b730c188b4be29830a0374930",
+  "src/main/java/com/revalclan/RevalClanPlugin.java": "9488a38367180976db532e5045597bdc7cf9adafec3233d1dc317ccfd725cd79",
+  "src/main/java/com/revalclan/delivery/DeliveryOutbox.java": "9fd96b56fe87679c94dcef3d39c18e79377e93a46f182cb80a12f1bfca6bcfbe",
+  "src/main/java/com/revalclan/delivery/DeliveryOutcome.java": "e6383e74127bb9c44c7ae662bd65b67ec8da2d405f27f215aa5b3eb37bae274e",
+  "src/main/java/com/revalclan/delivery/OutboxEntry.java": "88d484468a8ddde0928cbb9294b0dbddd5d5e3a5bbdd42709ccad0b04a91f9c8",
+  "src/main/java/com/revalclan/delivery/OutboxStore.java": "16028e41d6ceced925d07dcd6d0eced679a82d2ed4eb659ee07cb3399f453660",
+  "src/main/java/com/revalclan/delivery/SyncHealth.java": "6bdddfb3660df56d99da9316362e968fe9e708835d9c8c5ca0e37ea1f1914d0d",
+  "src/main/java/com/revalclan/delivery/SyncProblemNotifier.java": "4da339f25077ff8e2e45405a65970684534b200b3af0df0b209f9caccabab76a",
+  "src/main/java/com/revalclan/notifiers/BaseNotifier.java": "fe8221d89b1fdf4e992f6fb06cc53c83bbd7942b5c6a7a05096f6ec9c9af7675",
+  "src/main/java/com/revalclan/session/SessionStore.java": "2da7f7add9fd5d91f9e4257c833b989c7bc838e2c6c4e62ada3b2fb5f8e7bdc2",
+  "src/main/java/com/revalclan/session/SessionTracker.java": "d2be8e9a579004a71454bdcabcb5a58b74cf1882b8964ac92c8c7d3951935543",
+  "src/main/java/com/revalclan/ui/RevalPanel.java": "315161829d6cdc8cf9f38116965873f88924bf0d13302f7934d983bf60805baf",
+  "src/main/java/com/revalclan/ui/components/ConnectionStatusBar.java": "bd12883c06d012690e9c62220b7cb656d02527b762a81765fa970a1640cd533e",
+  "src/main/java/com/revalclan/util/AnnouncementService.java": "289bd41da30f5fb9d37cc317476e205ca1cd488f69c958ca6ae503abe0793e80",
+  "src/main/java/com/revalclan/util/NotificationCategory.java": "a781e3ba127ebd8083616efa3bf4b7e659952b8ff5f718c8c7ddd59e5106865c",
+  "src/main/java/com/revalclan/util/WebhookService.java": "4ae607bbe36afe0f561fc0f9a5950b44d3cafceba344c7f782c00779c7aa3bfe"
+}
