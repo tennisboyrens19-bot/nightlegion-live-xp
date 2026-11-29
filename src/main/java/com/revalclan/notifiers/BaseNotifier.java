@@ -2,6 +2,7 @@ package com.revalclan.notifiers;
 
 import com.google.gson.JsonObject;
 import com.revalclan.RevalClanConfig;
+import com.revalclan.delivery.DeliveryOutbox;
 import com.revalclan.util.ClanMembership;
 import com.revalclan.util.EventFilterManager;
 import com.revalclan.util.ScreenshotService;
@@ -17,9 +18,13 @@ import net.runelite.client.game.ItemManager;
 
 import javax.inject.Inject;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -40,6 +45,17 @@ public abstract class BaseNotifier {
 	@Inject protected ItemManager itemManager;
 
 	@Inject protected ScreenshotService screenshotService;
+
+	@Inject protected DeliveryOutbox outbox;
+
+	/**
+	 * Achievements and drops that must never be lost: persisted and retried
+	 * until acknowledged. High-frequency telemetry (per-NPC kills, varbits,
+	 * emotes, music, consumed items) and seasonal events stay one-shot.
+	 */
+	static final Set<String> DURABLE_EVENT_TYPES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+		"LOOT", "PET", "COLLECTION", "COMBAT_ACHIEVEMENT", "LEVEL", "QUEST",
+		"CLUE", "DIARY", "KILL_COUNT", "DEATH")));
 
 	/**
 	 * Check if this notifier should be active
@@ -89,7 +105,15 @@ public abstract class BaseNotifier {
 	private void sendNotification(String eventType, Map<String, Object> data, Consumer<JsonObject> onResponse) {
 		if (!passesClanCheck()) return;
 		addEventMetadata(eventType, data, true);
+		// Acknowledged flows (login, sync) own their recovery; only fire-and-forget goes durable.
+		if (onResponse == null && submitDurable(eventType, data, null)) return;
 		webhookService.sendDataAsync(data, onResponse);
+	}
+
+	/** True when the outbox took ownership of the event. */
+	private boolean submitDurable(String eventType, Map<String, Object> data, byte[] screenshot) {
+		if (outbox == null || !DURABLE_EVENT_TYPES.contains(eventType)) return false;
+		return outbox.submit(eventType, client.getAccountHash(), data, screenshot) != null;
 	}
 
 	/**
@@ -114,8 +138,15 @@ public abstract class BaseNotifier {
 		if (!passesClanCheck()) return;
 		addEventMetadata(getEventType(), data, true);
 
+		// accountHash was stamped on the client thread; the capture completes elsewhere.
+		long accountHash = client.getAccountHash();
+		String eventType = getEventType();
 		screenshotService.captureScreenshot()
-			.thenAccept(screenshot -> webhookService.sendDataAsync(data, screenshot, null));
+			.thenAccept(screenshot -> {
+				if (outbox != null && DURABLE_EVENT_TYPES.contains(eventType)
+					&& outbox.submit(eventType, accountHash, data, screenshot) != null) return;
+				webhookService.sendDataAsync(data, screenshot, null);
+			});
 	}
 
 	/**

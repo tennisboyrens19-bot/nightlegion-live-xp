@@ -1,5 +1,7 @@
 package com.revalclan;
 
+import com.revalclan.delivery.DeliveryOutbox;
+import com.revalclan.delivery.SyncHealth;
 import com.revalclan.nightlegion.NightLegionAuthentication;
 import com.revalclan.api.RevalApiService;
 import com.revalclan.combat.KillTracker;
@@ -24,6 +26,7 @@ import com.revalclan.util.EventFilterManager;
 import com.revalclan.util.RaidPartyTracker;
 import com.revalclan.util.SyncStateManager;
 import com.revalclan.util.UIAssetLoader;
+import com.revalclan.util.WebhookService;
 import com.revalclan.util.Worlds;
 import com.google.inject.Provides;
 import com.google.gson.JsonObject;
@@ -150,6 +153,10 @@ public class RevalClanPlugin extends Plugin {
 
 	@Inject	private RevalApiService revalApiService;
 
+	@Inject	private DeliveryOutbox deliveryOutbox;
+	@Inject	private WebhookService webhookService;
+	@Inject	private SyncHealth syncHealth;
+
 
 	@Inject	private UIAssetLoader uiAssetLoader;
 
@@ -171,6 +178,9 @@ public class RevalClanPlugin extends Plugin {
 		pendingLoginNotification = false;
 		clanMembership.reset();
 		sessionStore.initialize(getPluginDirectory());
+		// Durable activity delivery: reloads events a previous run never got acknowledged
+		deliveryOutbox.useTransport(webhookService);
+		deliveryOutbox.start(getPluginDirectory());
 		sessionTracker.setOnHeartbeatResponse(this::onChanges);
 
 		clientThread.invoke(() -> {
@@ -239,6 +249,7 @@ public class RevalClanPlugin extends Plugin {
 	@Override
 	protected void shutDown() throws Exception {
 		eventFilterManager.resetSession();
+		deliveryOutbox.stop();
 		log.info("NightLegion plugin stopped!");
 		clanMembership.reset();
 		wasLoggedIn = false;
@@ -400,6 +411,9 @@ public class RevalClanPlugin extends Plugin {
 
 		if (!clanMembership.isMember()) return;
 
+		// Two volatile reads unless a retry is due; all work happens off-thread
+		deliveryOutbox.onTick(client.getAccountHash(), true);
+
 		announcementService.onGameTick();
 		lootNotifier.onGameTick();
 		varbitNotifier.onGameTick();
@@ -537,6 +551,7 @@ public class RevalClanPlugin extends Plugin {
         if ("personalLinkToken".equals(event.getKey())) {
             // Authentication boundary only: replay upstream's existing login path.
             // No new snapshot scheduler, resync event type or refresh loop.
+            deliveryOutbox.onCredentialsChanged();
             clientThread.invokeLater(() -> {
                 revalApiService.clearCache();
                 clanMembership.reset();

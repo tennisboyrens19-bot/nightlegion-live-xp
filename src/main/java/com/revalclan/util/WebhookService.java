@@ -1,5 +1,7 @@
 package com.revalclan.util;
 
+import com.revalclan.delivery.DeliveryOutbox;
+import com.revalclan.delivery.SyncHealth;
 import com.revalclan.nightlegion.NightLegionAuthentication;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
@@ -17,7 +19,7 @@ import java.util.zip.GZIPOutputStream;
 
 @Slf4j
 @Singleton
-public class WebhookService {
+public class WebhookService implements DeliveryOutbox.Transport {
 	private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
 	private static final MediaType GZIP = MediaType.parse("application/gzip");
 	private static final MediaType JPEG = MediaType.parse("image/jpeg");
@@ -30,6 +32,65 @@ public class WebhookService {
 
 	@Inject
 	private Gson gson;
+
+	@Inject
+	private SyncHealth health;
+
+	/**
+	 * Outbox transport: posts an already-serialised payload exactly as stored,
+	 * so a retry is byte-identical to the first attempt. Reports the raw status
+	 * (or transport error) and any Retry-After value back to the outbox.
+	 */
+	@Override
+	public void send(String payloadJson, byte[] screenshotJpeg, DeliveryOutbox.Callback done) {
+		final Request request;
+		try {
+			request = buildRequest(gzip(payloadJson.getBytes(StandardCharsets.UTF_8)), screenshotJpeg);
+		} catch (IOException e) {
+			done.done(0, e, null);
+			return;
+		}
+		httpClient.newCall(request).enqueue(new Callback() {
+			@Override
+			public void onFailure(Call call, IOException e) {
+				log.debug("NightLegion delivery failed: {}", e.getMessage());
+				done.done(0, e, null);
+			}
+
+			@Override
+			public void onResponse(Call call, Response response) {
+				try (response) {
+					done.done(response.code(), null, response.header("Retry-After"));
+				}
+			}
+		});
+	}
+
+	private Request buildRequest(byte[] payload, byte[] screenshotJpeg) {
+		Request.Builder request = new Request.Builder()
+			.url(WEBHOOK_URL)
+			.addHeader("User-Agent", PluginVersion.userAgent());
+
+		if (screenshotJpeg == null) {
+			request.post(RequestBody.create(JSON, payload))
+				.addHeader("Content-Type", "application/json")
+				.addHeader("Content-Encoding", "gzip");
+		} else {
+			request.post(new MultipartBody.Builder()
+				.setType(MultipartBody.FORM)
+				.addFormDataPart("payload", "payload.json.gz", RequestBody.create(GZIP, payload))
+				.addFormDataPart("screenshot", "screenshot.jpg", RequestBody.create(JPEG, screenshotJpeg))
+				.build());
+		}
+		return request.build();
+	}
+
+	private void recordHealth(int status, Exception error) {
+		if (health == null) return;
+		long now = System.currentTimeMillis();
+		if (error == null && status >= 200 && status < 300) health.recordSuccess(now);
+		else health.recordFailure(now, status, error);
+	}
 
 	/**
 	 * Async send; hands the parsed JSON response to the consumer on success
@@ -59,32 +120,18 @@ public class WebhookService {
 		try {
 			byte[] payload = gzip(gson.toJson(data).getBytes(StandardCharsets.UTF_8));
 
-			Request.Builder request = new Request.Builder()
-				.url(WEBHOOK_URL)
-				.addHeader("User-Agent", PluginVersion.userAgent());
-
-			if (screenshotJpeg == null) {
-				request.post(RequestBody.create(JSON, payload))
-					.addHeader("Content-Type", "application/json")
-					.addHeader("Content-Encoding", "gzip");
-			} else {
-				request.post(new MultipartBody.Builder()
-					.setType(MultipartBody.FORM)
-					.addFormDataPart("payload", "payload.json.gz", RequestBody.create(GZIP, payload))
-					.addFormDataPart("screenshot", "screenshot.jpg", RequestBody.create(JPEG, screenshotJpeg))
-					.build());
-			}
-
-			httpClient.newCall(request.build()).enqueue(new Callback() {
+			httpClient.newCall(buildRequest(payload, screenshotJpeg)).enqueue(new Callback() {
 				@Override
 				public void onFailure(Call call, IOException e) {
 					log.error("Failed to send data to webhook: {}", e.getMessage());
+					recordHealth(0, e);
 					reportFailure(onFailure, e);
 				}
 
 				@Override
 				public void onResponse(Call call, Response response) {
 					try {
+						recordHealth(response.code(), null);
 						if (!response.isSuccessful()) {
 							log.warn("Webhook returned non-successful status: {}", response.code());
 							reportFailure(onFailure, new IOException("Webhook HTTP " + response.code()));
