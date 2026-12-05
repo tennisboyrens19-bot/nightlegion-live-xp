@@ -81,5 +81,7 @@ tasks.register('runClient', JavaExec) {
 	classpath = sourceSets.test.runtimeClasspath
 	mainClass = 'com.revalclan.RevalClanPluginTest'
 	jvmArgs = ['-ea', '-Xmx1g', '--add-exports=java.desktop/com.apple.eawt=ALL-UNNAMED', '--add-opens=java.desktop/com.apple.eawt=ALL-UNNAMED']
-	args = ['--developer-mode']
+	// --safe-mode keeps Plugin Hub plugins (including the published NightLegion) out of the
+	// dev client, so one session never reports every event twice to the live relay.
+	args = ['--developer-mode', '--safe-mode']
 }

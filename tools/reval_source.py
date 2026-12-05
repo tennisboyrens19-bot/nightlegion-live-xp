@@ -27,6 +27,7 @@ SCOPED_FIXES = {
     JAVA+'api/account/AccountResponse.java': 'Read account-specific combat achievement thresholds already returned by the backend.',
     JAVA+'ui/ProfilePanel.java': 'Use account combat thresholds; clear account data on logout and reject stale profile callbacks.',
     JAVA+'util/UIAssetLoader.java': 'Read both bundled-image paths through Class.getResourceAsStream with scoped stream closure; preserve paths, caches and null fallbacks.',
+    JAVA+'api/RevalApiService.java': 'Active-team colours: one request at a time and a one-minute wait after a refused or failed fetch, instead of a new request on every clan chat line.',
     JAVA+'PlayerDataCollector.java': 'Include a bounded staff-observed CC RSN/rank roster and current clan rank in existing sync/login payloads for Bingo registration; no Discord identifiers are added.',
 }
 SCOPED_FIXES.update(SYNC_FIXES)
@@ -95,6 +96,40 @@ def one(source, before, after):
 def scoped_fixes(path, source):
     # These are exact, single-anchor transformations, not whole-file exceptions.
     # Every other byte is still checked against the pinned upstream source.
+    if path == JAVA+'api/RevalApiService.java':
+        source=one(source, '''    private ActiveTeamsResponse cachedActiveTeams;
+    private long lastActiveTeamsFetch = 0;''', '''    private ActiveTeamsResponse cachedActiveTeams;
+    private long lastActiveTeamsFetch = 0;
+    private static final long ACTIVE_TEAMS_RETRY_MS = 60 * 1000;
+    private volatile boolean activeTeamsInFlight;
+    private volatile long lastActiveTeamsFailure = 0;''')
+        source=one(source, '''        get(ApiEndpoints.EVENTS_ACTIVE_TEAMS, ActiveTeamsResponse.class, response -> {
+            cachedActiveTeams = response;
+            lastActiveTeamsFetch = System.currentTimeMillis();
+            onSuccess.accept(response);
+        }, onError);''', '''        // One request at a time; after a failure wait a minute instead of retrying on every clan chat line.
+        if (activeTeamsInFlight || System.currentTimeMillis() - lastActiveTeamsFailure < ACTIVE_TEAMS_RETRY_MS) {
+            if (cachedActiveTeams != null) onSuccess.accept(cachedActiveTeams);
+            return;
+        }
+        activeTeamsInFlight = true;
+        get(ApiEndpoints.EVENTS_ACTIVE_TEAMS, ActiveTeamsResponse.class, response -> {
+            activeTeamsInFlight = false;
+            cachedActiveTeams = response;
+            lastActiveTeamsFetch = System.currentTimeMillis();
+            onSuccess.accept(response);
+        }, error -> {
+            activeTeamsInFlight = false;
+            lastActiveTeamsFailure = System.currentTimeMillis();
+            onError.accept(error);
+        });''')
+        source=one(source, '''        cachedActiveTeams = null;
+        lastActiveTeamsFetch = 0;
+        cachedAchievements = null;''', '''        cachedActiveTeams = null;
+        lastActiveTeamsFetch = 0;
+        lastActiveTeamsFailure = 0;
+        activeTeamsInFlight = false;
+        cachedAchievements = null;''')
     if path == JAVA+'PlayerDataCollector.java':
         source=one(source, 'import com.revalclan.util.Worlds;\n', '''import com.revalclan.util.Worlds;
 import com.revalclan.util.ClanRanks;

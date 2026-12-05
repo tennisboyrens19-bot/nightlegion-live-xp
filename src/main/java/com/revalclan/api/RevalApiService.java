@@ -67,6 +67,9 @@ public class RevalApiService {
     private long lastAccountFetch = 0;
     private ActiveTeamsResponse cachedActiveTeams;
     private long lastActiveTeamsFetch = 0;
+    private static final long ACTIVE_TEAMS_RETRY_MS = 60 * 1000;
+    private volatile boolean activeTeamsInFlight;
+    private volatile long lastActiveTeamsFailure = 0;
     private AchievementsResponse cachedAchievements;
     private long lastAchievementsFetch = 0;
     private DiariesResponse cachedDiaries;
@@ -186,11 +189,22 @@ public class RevalApiService {
             onSuccess.accept(cachedActiveTeams);
             return;
         }
+        // One request at a time; after a failure wait a minute instead of retrying on every clan chat line.
+        if (activeTeamsInFlight || System.currentTimeMillis() - lastActiveTeamsFailure < ACTIVE_TEAMS_RETRY_MS) {
+            if (cachedActiveTeams != null) onSuccess.accept(cachedActiveTeams);
+            return;
+        }
+        activeTeamsInFlight = true;
         get(ApiEndpoints.EVENTS_ACTIVE_TEAMS, ActiveTeamsResponse.class, response -> {
+            activeTeamsInFlight = false;
             cachedActiveTeams = response;
             lastActiveTeamsFetch = System.currentTimeMillis();
             onSuccess.accept(response);
-        }, onError);
+        }, error -> {
+            activeTeamsInFlight = false;
+            lastActiveTeamsFailure = System.currentTimeMillis();
+            onError.accept(error);
+        });
     }
 
     /**
@@ -472,6 +486,8 @@ public class RevalApiService {
         lastAccountFetch = 0;
         cachedActiveTeams = null;
         lastActiveTeamsFetch = 0;
+        lastActiveTeamsFailure = 0;
+        activeTeamsInFlight = false;
         cachedAchievements = null;
         lastAchievementsFetch = 0;
         cachedDiaries = null;
