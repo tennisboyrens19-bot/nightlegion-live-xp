@@ -179,4 +179,20 @@ public class DeliveryOutboxBatchTest {
 		assertTrue(outbox.isAuthBlocked());
 		assertEquals(SyncHealth.State.AUTH_FAILED, health.snapshot().state);
 	}
+
+	@Test
+	public void malformedStatusesRetryWithoutStrandingLaterEvents() {
+		String[] invalid = {"null", "\"200\"", "\"broken\"", "{}", "[]", "true", "200.5", "999", "-1", "1e100"};
+		for (String status : invalid) {
+			DeliveryOutbox outbox = backlog(3);
+			transport.batchReply = events -> "{\"results\":[{\"status\":200},{\"status\":" + status + "},{\"status\":200}]}";
+			outbox.onTick(ACCOUNT, true);
+			assertEquals("Only malformed result should remain: " + status, 1, outbox.size());
+			assertTrue("Retry must be scheduled: " + status, outbox.nextDueAt() > now.get());
+			now.addAndGet(DeliveryOutbox.MAX_BACKOFF_MS * 2);
+			outbox.onTick(ACCOUNT, true);
+			assertEquals("Queue must recover: " + status, 0, outbox.size());
+			outbox.stop();
+		}
+	}
 }

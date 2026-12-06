@@ -278,11 +278,22 @@ public class DeliveryOutbox {
 			return;
 		}
 		for (int i = 0; i < batch.size(); i++) {
-			JsonElement row = results.get(i);
-			int eventStatus = row.isJsonObject() && row.getAsJsonObject().has("status")
-				? row.getAsJsonObject().get("status").getAsInt() : 502;
+			int eventStatus = resultStatus(results.get(i));
 			inFlight = true;
 			onResult(batch.get(i), eventStatus, null, null);
+		}
+	}
+
+	/** A malformed per-event reply must never throw and strand the queue in flight. */
+	private static int resultStatus(JsonElement row) {
+		if (row == null || !row.isJsonObject()) return 502;
+		JsonElement status = row.getAsJsonObject().get("status");
+		if (status == null || !status.isJsonPrimitive() || !status.getAsJsonPrimitive().isNumber()) return 502;
+		try {
+			int code = status.getAsBigDecimal().intValueExact();
+			return code >= 100 && code <= 599 ? code : 502;
+		} catch (ArithmeticException | NumberFormatException invalid) {
+			return 502;
 		}
 	}
 

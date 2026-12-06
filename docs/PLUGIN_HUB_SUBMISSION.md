@@ -1,6 +1,10 @@
 # Plugin Hub update — NightLegion 2.20.1-nightlegion.4
 
-Prepared, not filed. File only after the production relay, the new website and the in-game checklist (`docs/TESTING.md` §4) have passed. Filing pushes code to GitHub and opens a public PR on
+Prepared, not filed. This candidate is **not ready for submission**: the latest
+queue recovery regression has not been executed because Gradle could not read
+the cached Lombok jar in the current sandbox. Re-run tests successfully before
+finalizing a release SHA or updating the existing Hub entry. File only after the
+production relay, the new website and the in-game checklist (`docs/TESTING.md` §4) have passed. Filing pushes code to GitHub and opens a public PR on
 `runelite/plugin-hub`, so it waits for an explicit go-ahead.
 
 ## Order
@@ -51,9 +55,9 @@ gh pr create -R runelite/plugin-hub --head tennisboyrens19-bot:update-nightlegio
 | No client-thread blocking | Payload serialisation only; disk + HTTP on the outbox executor and OkHttp |
 | No automation, input or menu manipulation added | None |
 | Config is plain booleans/ints with sane defaults | Yes, all categories on, cap 4 |
-| No new dependencies (plugin-hub README, *Third party dependencies*) | None; `build.gradle` unchanged from the published commit |
+| No new dependencies (plugin-hub README, *Third party dependencies*) | No new dependency in the current candidate diff; confirm against the final release diff |
 | Resources read via `getResourceAsStream` only | No new resources |
-| Thread cleaned up on shutdown | `DeliveryOutbox.stop()` in `shutDown()`; daemon thread |
+| Thread cleaned up on shutdown | `DeliveryOutbox.stop()` in `shutDown()`; daemon thread; recheck with final tests |
 | Bounded local storage | Outbox: ≤ 500 events, ≤ 32 MB, 7-day expiry, events over 1.5 MB never stored |
 | Privacy warning still accurate | Yes |
 
