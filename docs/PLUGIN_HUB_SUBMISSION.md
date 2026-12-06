@@ -1,11 +1,6 @@
 # Plugin Hub update — NightLegion 2.20.1-nightlegion.4
 
-Prepared, not filed. This candidate is **not ready for submission**: the latest
-queue recovery regression has not been executed because Gradle could not read
-the cached Lombok jar in the current sandbox. Re-run tests successfully before
-finalizing a release SHA or updating the existing Hub entry. File only after the
-production relay, the new website and the in-game checklist (`docs/TESTING.md` §4) have passed. Filing pushes code to GitHub and opens a public PR on
-`runelite/plugin-hub`, so it waits for an explicit go-ahead.
+Queue recovery passed in the forced offline Gradle run. The reports contain 190 passed tests and two skipped relay fixture tests. GitHub development commit fe3ab34 contains the fix. Release approval still requires relay integration, gameplay and website acceptance.
 
 ## Order
 
