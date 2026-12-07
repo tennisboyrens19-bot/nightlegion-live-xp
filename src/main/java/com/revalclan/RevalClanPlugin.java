@@ -213,7 +213,7 @@ public class RevalClanPlugin extends Plugin {
 		eventBus.register(lootNotifier);
 		eventBus.register(clogPersonalBestCapture);
 		eventBus.register(clanTeamColors);
-		clanTeamColors.startUp();
+
 		overlayManager.add(registrationMarksOverlay);
 		eventBus.register(playerCardManager);
 		overlayManager.add(playerCardOverlay);
@@ -367,6 +367,7 @@ public class RevalClanPlugin extends Plugin {
 
 	/** Runs once per login, the tick membership is proven. */
 	private void onClanValidated() {
+		clanTeamColors.startUp();
 		eventFilterManager.setOnFiltersApplied(varbitNotifier::syncBaselines);
 
 		// Fetch leagues config if on a seasonal world
