@@ -13,6 +13,8 @@ import com.revalclan.util.ClanRanks;
 import net.runelite.api.clan.ClanChannel;
 import net.runelite.api.clan.ClanChannelMember;
 import net.runelite.api.clan.ClanSettings;
+import net.runelite.api.clan.ClanMember;
+import com.revalclan.util.ClanValidator;
 import net.runelite.api.clan.ClanTitle;
 import java.util.ArrayList;
 import java.util.List;
@@ -86,6 +88,7 @@ public class PlayerDataCollector {
 				if (data.containsKey("currentClanRank")) slim.put("currentClanRank", data.get("currentClanRank"));
 				if (data.containsKey("currentClanRankTitle")) slim.put("currentClanRankTitle", data.get("currentClanRankTitle"));
 				if (data.containsKey("clanRoster")) slim.put("clanRoster", data.get("clanRoster"));
+				if (data.containsKey("clanRosterSnapshot")) slim.put("clanRosterSnapshot", data.get("clanRosterSnapshot"));
 				data = slim;
 			}
 		}
@@ -118,20 +121,31 @@ public class PlayerDataCollector {
 				if (localTitle != null && localTitle.getName() != null) data.put("currentClanRankTitle", localTitle.getName());
 			}
 			if (ClanRanks.isDeputyOwnerPlus(client)) {
-				List<Map<String, Object>> roster = new ArrayList<>();
-				for (ClanChannelMember member : clan.getMembers()) {
-					if (member == null || member.getName() == null || roster.size() >= 500) continue;
-					Map<String, Object> row = new HashMap<>();
-					row.put("rsn", member.getName());
-					row.put("rank", member.getRank().toString());
-					ClanTitle title = clanSettings != null ? clanSettings.titleForRank(member.getRank()) : null;
-					if (title != null && title.getName() != null) row.put("rankTitle", title.getName());
-					roster.add(row);
-				}
-				data.put("clanRoster", roster);
+				collectClanRoster(data, clanSettings, localName);
 			}
 		}
 		return data;
+	}
+
+	static void collectClanRoster(Map<String, Object> data, ClanSettings settings, String reporter) {
+		if (settings == null || !ClanValidator.REQUIRED_CLAN_NAME.equalsIgnoreCase(settings.getName())) return;
+		ClanMember self = settings.findMember(reporter);
+		if (self == null || self.getRank() == null || self.getRank().getRank() < 125) return;
+		List<ClanMember> members = settings.getMembers();
+		if (members == null || members.isEmpty() || members.size() > 500) return;
+		List<Map<String, Object>> roster = new ArrayList<>();
+		for (ClanMember member : members) {
+			if (member == null || member.getName() == null || member.getRank() == null) return;
+			Map<String, Object> row = new HashMap<>();
+			row.put("rsn", member.getName());
+			row.put("rank", member.getRank().toString());
+			ClanTitle title = settings.titleForRank(member.getRank());
+			if (title != null && title.getName() != null) row.put("rankTitle", title.getName());
+			roster.add(row);
+		}
+		data.put("clanRoster", roster);
+		data.put("clanRosterSnapshot", Map.of("source", "clanSettings", "clan", ClanValidator.REQUIRED_CLAN_NAME,
+			"count", members.size(), "observedMs", System.currentTimeMillis()));
 	}
 
 	/**
