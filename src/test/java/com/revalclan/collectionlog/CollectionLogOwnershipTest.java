@@ -31,7 +31,8 @@ public class CollectionLogOwnershipTest {
                     case "getWorldType": return worlds;
                     case "getEnum": return replacements;
                     case "getVarbitValue": return guest ? 1 : 0;
-                    case "getVarpValue": return 1;
+                    case "getVarpValue":
+                        return (int) args[0] == net.runelite.api.gameval.VarPlayerID.TOTAL_COMPLETED_THEFRACTUREDARCHIVE ? 27 : 1;
                     case "getItemDefinition":
                         return Proxy.newProxyInstance(ItemComposition.class.getClassLoader(),
                             new Class<?>[]{ItemComposition.class}, (ip, im, ia) ->
@@ -64,6 +65,21 @@ public class CollectionLogOwnershipTest {
         assertEquals(true, ((Map) items.get(0)).get("obtained"));
         manager.clearObtainedItems();
         assertTrue(manager.getObtainedItems().isEmpty());
+    }
+
+    @Test
+    public void archivePageUsesHistoricalRaidCompletionsWithoutInferringLoot() throws Exception {
+        CollectionLogManager manager = manager(false);
+        java.lang.reflect.Method init = CollectionLogManager.class.getDeclaredMethod("initializeKCMap");
+        init.setAccessible(true);
+        init.invoke(manager);
+        manager.getCategoryStructIdMap().put("the_fractured_archive", 2);
+        manager.getCategoryItemMap().put(2, java.util.Collections.singleton(34646));
+        manager.getCategoryTabSlugs().put(472, java.util.Collections.singleton("the_fractured_archive"));
+        Map categories = (Map) manager.sync().get("categories");
+        Map page = (Map) ((Map) categories.get("Raids")).get("the_fractured_archive");
+        assertEquals(27, page.get("kc"));
+        assertTrue(((List) page.get("items")).isEmpty());
     }
 
     @Test

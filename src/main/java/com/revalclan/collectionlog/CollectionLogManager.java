@@ -274,6 +274,9 @@ public class CollectionLogManager {
 			.primaryKC(1748)
 			.additionalKC("hard_mode", 3057);
 		
+		kc("the_fractured_archive").primaryKC(VarPlayerID.TOTAL_COMPLETED_THEFRACTUREDARCHIVE);
+		kc("fractured_archive").primaryKC(VarPlayerID.TOTAL_COMPLETED_THEFRACTUREDARCHIVE);
+
 		kc("tombs_of_amascut")
 			.primaryKC(3646)
 			.additionalKC("entry_mode", 3645)
