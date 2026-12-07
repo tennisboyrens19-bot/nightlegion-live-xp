@@ -1,6 +1,6 @@
 # Plugin Hub update — NightLegion 2.20.1-nightlegion.4
 
-Queue recovery passed in the forced offline Gradle run. The reports contain 190 passed tests and two skipped relay fixture tests. GitHub development commit fe3ab34 contains the fix. Release approval still requires relay integration, gameplay and website acceptance.
+The upstream listing pinned a0b0d068cf243cfceb5a0807e7258679d32efb08 on 2026-12-07. The published client passed its HTTP, scoring and replay contract against an isolated relay. The pre-TFA development build passed 192 tests with the relay fixture active and zero skips. A subsequent collection-log regression verified the generated TFA completion counter. Authenticated gameplay, the complete TFA data path, and final candidate review remain open.
 
 ## Order
 
