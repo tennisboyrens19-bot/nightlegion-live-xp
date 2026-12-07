@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -88,7 +89,7 @@ public class RelayEndToEndTest {
 		Path root = temporary.getRoot().toPath();
 		Constructor<Filepath> constructor = Filepath.class.getDeclaredConstructor(Path.class, Path.class);
 		constructor.setAccessible(true);
-		outbox = new DeliveryOutbox(gson, health);
+		outbox = new DeliveryOutbox(gson, health, ForkJoinPool.commonPool());
 		outbox.setClock(now::get);
 		outbox.useTransport(recording);
 		outbox.start(constructor.newInstance(root, root));

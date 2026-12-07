@@ -15,6 +15,7 @@ import net.runelite.api.MenuAction;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ScriptPreFired;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.JavaScriptCallback;
 import net.runelite.api.widgets.Widget;
@@ -127,7 +128,7 @@ public class CollectionLogSyncButton {
 		collectionLogManager.clearObtainedItems();
 
 		// Trigger the search to scan all items
-		client.menuAction(-1, 40697932, MenuAction.CC_OP, 1, -1, "Search", null);
+		client.menuAction(-1, InterfaceID.Collection.SEARCH_TOGGLE, MenuAction.CC_OP, 1, -1, "Search", null);
 		client.runScript(2240);
 
 		client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "NightLegion: Scanning collection log...", "");

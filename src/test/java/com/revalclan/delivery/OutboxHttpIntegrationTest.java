@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.GZIPInputStream;
@@ -62,7 +63,7 @@ public class OutboxHttpIntegrationTest {
 		Constructor<Filepath> constructor = Filepath.class.getDeclaredConstructor(Path.class, Path.class);
 		constructor.setAccessible(true);
 
-		outbox = new DeliveryOutbox(gson, health);
+		outbox = new DeliveryOutbox(gson, health, ForkJoinPool.commonPool());
 		outbox.setClock(now::get);
 		outbox.useTransport(webhook);
 		outbox.start(constructor.newInstance(root, root));

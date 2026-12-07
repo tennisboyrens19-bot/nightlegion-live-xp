@@ -9,12 +9,9 @@ import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.AbstractExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import net.runelite.client.util.Filepath;
 import org.junit.Before;
@@ -51,17 +48,6 @@ public class DeliveryOutboxTest {
 		}
 	}
 
-	/** Runs every task inline so the tests are deterministic. */
-	static final class InlineExecutor extends AbstractExecutorService {
-		private boolean shutdown;
-		@Override public void execute(Runnable command) { command.run(); }
-		@Override public void shutdown() { shutdown = true; }
-		@Override public List<Runnable> shutdownNow() { shutdown = true; return Collections.emptyList(); }
-		@Override public boolean isShutdown() { return shutdown; }
-		@Override public boolean isTerminated() { return shutdown; }
-		@Override public boolean awaitTermination(long timeout, TimeUnit unit) { return true; }
-	}
-
 	@Before
 	public void setUp() throws Exception {
 		transport = new FakeTransport();
@@ -73,9 +59,8 @@ public class DeliveryOutboxTest {
 	}
 
 	private DeliveryOutbox newOutbox() {
-		DeliveryOutbox outbox = new DeliveryOutbox(gson, health);
+		DeliveryOutbox outbox = new DeliveryOutbox(gson, health, Runnable::run);
 		outbox.setClock(now::get);
-		outbox.setExecutor(new InlineExecutor());
 		outbox.useTransport(transport);
 		outbox.start(pluginDir);
 		return outbox;
@@ -165,6 +150,23 @@ public class DeliveryOutboxTest {
 		assertEquals(2, transport.sent.size());
 		assertEquals(id, gson.fromJson(transport.sent.get(1), JsonObject.class).get("eventId").getAsString());
 		assertEquals(0, second.size());
+	}
+
+	@Test
+	public void lateAcknowledgementAfterRestartCannotDeleteRecoveredEvent() {
+		List<DeliveryOutbox.Callback> callbacks = new ArrayList<>();
+		DeliveryOutbox outbox = newOutbox();
+		outbox.useTransport((json, screenshot, done) -> callbacks.add(done));
+		outbox.submit("LOOT", ACCOUNT_A, loot("Twisted bow"), null);
+		outbox.stop();
+		outbox.start(pluginDir);
+		callbacks.get(0).done(200, null, null);
+		assertEquals(1, outboxFiles().length);
+		now.addAndGet(DeliveryOutbox.SEND_SPACING_MS);
+		outbox.onTick(ACCOUNT_A, true);
+		assertEquals(2, callbacks.size());
+		callbacks.get(1).done(200, null, null);
+		assertEquals(0, outboxFiles().length);
 	}
 
 	@Test

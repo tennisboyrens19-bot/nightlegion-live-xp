@@ -63,9 +63,8 @@ public class DeliveryOutboxBatchTest {
 	}
 
 	private DeliveryOutbox outbox() {
-		DeliveryOutbox outbox = new DeliveryOutbox(gson, health);
+		DeliveryOutbox outbox = new DeliveryOutbox(gson, health, Runnable::run);
 		outbox.setClock(now::get);
-		outbox.setExecutor(new DeliveryOutboxTest.InlineExecutor());
 		outbox.useTransport(transport);
 		outbox.start(pluginDir);
 		return outbox;

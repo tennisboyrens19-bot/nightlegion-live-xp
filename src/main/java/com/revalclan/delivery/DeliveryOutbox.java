@@ -5,16 +5,16 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -33,7 +33,7 @@ import net.runelite.client.util.Filepath;
  * member, because the server binds events to the authenticated character.</p>
  *
  * <p>Threading: the client thread only serialises the payload and posts work.
- * Every disk and queue operation runs on one private executor thread, so the
+ * Every disk and queue operation runs in order on RuneLite's executor, so the
  * queue needs no locks and never touches the game thread.</p>
  */
 @Slf4j
@@ -83,7 +83,12 @@ public class DeliveryOutbox {
 	private final SyncHealth health;
 	private Transport transport;
 	private LongSupplier clock = System::currentTimeMillis;
-	private ExecutorService executor;
+	private final Executor executor;
+	private final ArrayDeque<Runnable> tasks = new ArrayDeque<>();
+	private boolean draining;
+	private volatile long generation;
+	// Set by the serialized startup task before it loads this generation's files.
+	private long workerGeneration;
 
 	// ── Executor-confined state ──────────────────────────────────────────
 	private final Map<String, OutboxEntry> entries = new LinkedHashMap<>();
@@ -98,7 +103,12 @@ public class DeliveryOutbox {
 	private volatile boolean started;
 
 	@Inject
-	public DeliveryOutbox(Gson gson, SyncHealth health) {
+	public DeliveryOutbox(Gson gson, SyncHealth health, ScheduledExecutorService executor) {
+		this(gson, health, (Executor) executor);
+	}
+
+	DeliveryOutbox(Gson gson, SyncHealth health, Executor executor) {
+		this.executor = executor;
 		this.gson = gson;
 		this.health = health;
 		this.store = new OutboxStore(gson);
@@ -109,26 +119,16 @@ public class DeliveryOutbox {
 		this.clock = clock;
 	}
 
-	/** Test seam: run work inline instead of on a background thread. */
-	void setExecutor(ExecutorService executor) {
-		this.executor = executor;
-	}
-
 	public void useTransport(Transport transport) {
 		this.transport = transport;
 	}
 
 	/** Plugin startUp: load whatever a previous run left behind. */
-	public void start(Filepath pluginDirectory) {
-		if (executor == null || executor.isShutdown()) {
-			executor = Executors.newSingleThreadExecutor(r -> {
-				Thread thread = new Thread(r, "NightLegion-Outbox");
-				thread.setDaemon(true);
-				return thread;
-			});
-		}
+	public synchronized void start(Filepath pluginDirectory) {
+		final long session = ++generation;
 		started = true;
 		run(() -> {
+			workerGeneration = session;
 			try {
 				store.initialize(pluginDirectory);
 			} catch (IOException e) {
@@ -146,19 +146,10 @@ public class DeliveryOutbox {
 	}
 
 	/** Plugin shutDown: stop sending. Files stay on disk and replay next start. */
-	public void stop() {
+	public synchronized void stop() {
 		started = false;
-		ExecutorService current = executor;
-		executor = null;
-		if (current != null) {
-			current.shutdown();
-			try {
-				current.awaitTermination(2, TimeUnit.SECONDS);
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
-			}
-		}
-		// Entries stay on disk; start() reloads them on the next executor.
+		generation++;
+		// Accepted writes finish before the next startup reloads the queue.
 		nextDueAt = Long.MAX_VALUE;
 	}
 
@@ -167,7 +158,7 @@ public class DeliveryOutbox {
 	 * it to the outbox. Returns the id, or null when the outbox is not running
 	 * (the caller then falls back to a one-shot send).
 	 */
-	public String submit(String eventType, long accountHash, Map<String, Object> data, byte[] screenshot) {
+	public synchronized String submit(String eventType, long accountHash, Map<String, Object> data, byte[] screenshot) {
 		if (!started || transport == null || accountHash == 0 || accountHash == -1) return null;
 		String eventId = UUID.randomUUID().toString();
 		data.put("eventId", eventId);
@@ -185,7 +176,7 @@ public class DeliveryOutbox {
 			enforceCapacity();
 			publishPending();
 			// The first attempt carries the screenshot; retries are text only.
-			if (!authBlocked && !inFlight) attempt(entry, screenshot);
+			if (workerGeneration == generation && !authBlocked && !inFlight) attempt(entry, screenshot);
 			else recomputeDue();
 		});
 		return eventId;
@@ -213,7 +204,7 @@ public class DeliveryOutbox {
 	// ── Executor-confined logic ──────────────────────────────────────────
 
 	private void drainOne(long accountHash) {
-		if (inFlight || authBlocked) return;
+		if (workerGeneration != generation || inFlight || authBlocked) return;
 		long now = clock.getAsLong();
 		pruneExpired();
 		if (now - lastSendAt < SEND_SPACING_MS) {
@@ -250,8 +241,9 @@ public class DeliveryOutbox {
 		}
 		json.append("]}");
 		try {
+			final long session = workerGeneration;
 			transport.sendBatch(json.toString(),
-				(status, error, retryAfter, body) -> run(() -> onBatchResult(batch, status, error, retryAfter, body)));
+				(status, error, retryAfter, body) -> runResult(session, () -> onBatchResult(batch, status, error, retryAfter, body)));
 		} catch (Exception e) {
 			onBatchResult(batch, 0, e, null, null);
 		}
@@ -313,8 +305,9 @@ public class DeliveryOutbox {
 		lastSendAt = clock.getAsLong();
 		entry.attempts++;
 		try {
+			final long session = workerGeneration;
 			transport.send(entry.payloadJson, screenshot,
-				(status, error, retryAfter) -> run(() -> onResult(entry, status, error, retryAfter)));
+				(status, error, retryAfter) -> runResult(session, () -> onResult(entry, status, error, retryAfter)));
 		} catch (Exception e) {
 			onResult(entry, 0, e, null);
 		}
@@ -431,19 +424,34 @@ public class DeliveryOutbox {
 		health.setPending(entries.size());
 	}
 
-	private void run(Runnable task) {
-		ExecutorService current = executor;
-		if (current == null || current.isShutdown()) return;
-		try {
-			current.execute(() -> {
-				try {
-					task.run();
-				} catch (Exception e) {
-					log.warn("NightLegion outbox task failed", e);
+	private synchronized void runResult(long session, Runnable task) {
+		if (session == generation) run(task);
+	}
+
+	private synchronized void run(Runnable task) {
+		if (!started) return;
+		tasks.addLast(task);
+		if (!draining) {
+			draining = true;
+			executor.execute(this::drainTasks);
+		}
+	}
+
+	private void drainTasks() {
+		while (true) {
+			Runnable task;
+			synchronized (this) {
+				task = tasks.pollFirst();
+				if (task == null) {
+					draining = false;
+					return;
 				}
-			});
-		} catch (Exception rejected) {
-			// Shutting down: the persisted files replay on the next start.
+			}
+			try {
+				task.run();
+			} catch (Exception e) {
+				log.warn("NightLegion outbox task failed", e);
+			}
 		}
 	}
 
