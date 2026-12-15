@@ -1,4 +1,4 @@
-# NightLegion plugin 2.20.1-nightlegion.5 (release candidate, not submitted)
+# NightLegion plugin 2.20.1-nightlegion.5
 
 Branch `release/2.1-reval-sync`, built on the published Plugin Hub revision `eb2d245`
 (`2.20.1-nightlegion.4`). The development branch is not used: it still contains a
@@ -49,7 +49,16 @@ Branch `release/2.1-reval-sync`, built on the published Plugin Hub revision `eb2
 | Hub-style jar (no Gradle resources, Hub `runelite_plugin.json`) reports its version and ships licences | yes |
 | Development client boots with the plugin (`--developer-mode --safe-mode`), no plugin warnings | yes |
 | Published client compatibility with that relay | 1/1 |
-| In-game gameplay on the RuneLite development client | **Not done yet** (needs the owner's login) |
+| Compliance scan of every production source file at the release commit | no `Thread`/`interrupt`, reflection, process execution, `System.exit`, class loaders, raw file streams, `HttpURLConnection`, `new Gson`, `new OkHttpClient` or unmanaged executors; storage uses RuneLite `Filepath`; 4 Swing timers |
+| In-game gameplay on the RuneLite development client | **Not verified.** Submitted on the owner's authorisation before an authenticated play test |
 
-Owner approval is required before submitting this revision to the existing NightLegion
-Plugin Hub listing.
+## Not verified in game
+
+Covered by automated tests and the relay end-to-end test only: world-hop level-up suppression,
+TFA practice-mode exclusion and completion counting, collection-log broadcast detection, pet
+names from templated broadcasts, raid party/death details, account switching, logout/restart
+session recovery, the TFA Capes checklist, leaderboard and Bingo/competition panels, and client
+performance during long sessions. The relay side of TFA rewards was verified in production with
+the published client (paid once, not repeated).
+
+Submitted to the existing NightLegion Plugin Hub listing on 2026-12-15 on the owner's authorisation.
