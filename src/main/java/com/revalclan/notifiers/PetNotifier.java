@@ -1,87 +1,134 @@
 package com.revalclan.notifiers;
 
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.ScriptID;
+import net.runelite.api.gameval.VarClientID;
 
+import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * Sends one PET event per personal pet message, named from whatever names it in the
+ * few ticks around it:
+ * <ul>
+ *   <li>the clan pet broadcast (the only source for an ordinary duplicate),</li>
+ *   <li>"Untradeable drop: X" and the new collection log line, in chat, popup or clan broadcast.</li>
+ * </ul>
+ * Evidence may arrive before the personal message, so it is kept for a few ticks.
+ * Without a name the event still goes out; the server keeps it pending and names it
+ * from the next collection log sync or an admin.
+ */
 @Slf4j
 @Singleton
 public class PetNotifier extends BaseNotifier {
-	@javax.inject.Inject
-	private com.revalclan.collectionlog.CollectionLogManager collectionLogManager;
-	/**
-	 * Pattern matching the initial pet drop message
-	 */
+	@Inject private com.revalclan.collectionlog.CollectionLogManager collectionLogManager;
+
+	/** The personal message. It never names the pet. */
 	private static final Pattern PET_PATTERN = Pattern.compile(
 		"You (?:have a funny feeling like you(?:'re being followed| would have been followed)|feel something weird sneaking into your backpack)\\.?",
 		Pattern.CASE_INSENSITIVE
 	);
 
-	/**
-	 * Pattern matching untradeable drop messages (e.g., "Untradeable drop: Pet zilyana")
-	 */
 	private static final Pattern UNTRADEABLE_PATTERN = Pattern.compile(
 		"Untradeable drop: (.+)",
 		Pattern.CASE_INSENSITIVE
 	);
 
 	/**
-	 * Pattern matching collection log messages (e.g., "New item added to your collection log: Pet zilyana")
+	 * Clan pet broadcasts. Since the 2026-11-18 game update the pronoun (and sometimes the
+	 * number of the count) is a tag variable that arrives stripped, so both are optional:
+	 * <ul>
+	 *   <li>"Name has a funny feeling like she would have been followed: Herbi at 500 kills."</li>
+	 *   <li>"Name has a funny feeling like would have been followed: Chompy chick at 4,001 kills."</li>
+	 *   <li>"Name feels something weird sneaking into backpack: Pet snakeling at 38 killcount from Zulrah."</li>
+	 *   <li>"Name feels like acquired something special: Abyssal orphan"</li>
+	 * </ul>
 	 */
+	static final Pattern CLAN_REGEX = Pattern.compile(
+		"^(?<user>[\\w -]+?) (?:has a funny feeling like (?:[\\w']+ )?(?:would have been|being|been) followed"
+			+ "|feels something weird sneaking into (?:[\\w']+ )?backpack"
+			+ "|feels like (?:[\\w']+ )?acquired something special): (?<pet>.+?)(?: at (?<milestone>.+?))?$",
+		Pattern.CASE_INSENSITIVE
+	);
+
+	private static final Pattern SOURCE_SUFFIX = Pattern.compile("\\s+from\\s+.+$", Pattern.CASE_INSENSITIVE);
+
+	private static final String POPUP_PREFIX = "New item:";
+
+	/** How long to wait for a name after the personal message before sending without one. */
+	static final int MAX_TICKS_WAIT = 10;
+	/** Once named, how long to wait for the broadcast's count (it can trail the item line). */
+	static final int MILESTONE_WAIT = 3;
+	/** How long evidence seen before the personal message stays usable. */
+	static final int LOOKBACK_TICKS = 5;
+
+	// The pending drop, from its personal message until it is sent (null when none).
+	private String gameMessage;
+	/** "would have been followed": a duplicate, unless a new collection log slot says otherwise. */
+	private boolean wouldHave;
+	private int ticksWaited;
+	private int ticksNamed;
+	private String petName;
+	/** A new collection log slot named it: a first copy, even when the game said "would have been followed" (sent to Probita). */
+	private boolean newLogEntry;
+	private String killCount;
+	private Map<String, Object> pendingData;
+
+	// Evidence that arrived before any personal message.
+	private String earlyName;
+	private boolean earlyNewLog;
+	private String earlyMilestone;
+	private int earlyAge;
+
+	private boolean popupStarted;
+
+
+	// Helpers that Reval 2.26+ keeps in its BaseNotifier, inlined for NightLegion's base class.
 	private static final Pattern COLLECTION_LOG_PATTERN = Pattern.compile(
-		"New item added to your collection log: (.+)",
-		Pattern.CASE_INSENSITIVE
-	);
+		"New item added to your collection log: (?<item>.+)", Pattern.CASE_INSENSITIVE);
+	private static final Pattern CLAN_COLLECTION_LOG_PATTERN = Pattern.compile(
+		"^(?<user>[\\w -]+?) received a new collection log item: (?<item>.+?)(?: \\([\\d,]+/[\\d,]+\\))?\\.?$",
+		Pattern.CASE_INSENSITIVE);
+	private static final Pattern INT_SET = Pattern.compile("<(int_\\d+)=(-?\\d+)>");
+	private static final Pattern INT_GET = Pattern.compile("<(int_\\d+)(:spacer)?>");
 
 	/**
-	 * Pattern matching clan pet notifications
-	 * Matches formats like:
-	 * - "Username has a funny feeling like she would have been followed: Pet name at 114 completions."
-	 * - "Username has a funny feeling like she's being followed: Pet name at 50 kills."
-	 * - "Username feels something weird sneaking into her backpack: Pet name at 100 kills."
-	 * Note: Handles icons/special characters before username (e.g., Ironman helmet icons)
+	 * Since the 2026-11-18 game update clan broadcasts are text templates: numbers are set and
+	 * printed through tags ("at <int_0=5107><int_0:spacer> levels") and the pronoun is a switch
+	 * tag. Print the numbers like the client does, drop the other tags and doubled spaces.
 	 */
-	private static final Pattern CLAN_REGEX = Pattern.compile(
-		"(?:[^\\w\\s]*)?(?<user>[\\w\\s]+?) (?:has a funny feeling like .+? (?:would have been followed|being followed)|feels something weird sneaking into .+? backpack|feels like .+? acquired something special): (?<pet>.+?)(?: at (?<milestone>.+))?\\.$",
-		Pattern.CASE_INSENSITIVE
-	);
+	static String expandBroadcast(String raw) {
+		if (raw == null) return "";
+		Map<String, Long> ints = new HashMap<>();
+		Matcher set = INT_SET.matcher(raw);
+		while (set.find()) ints.put(set.group(1), Long.parseLong(set.group(2)));
+		Matcher get = INT_GET.matcher(set.replaceAll(""));
+		StringBuffer out = new StringBuffer();
+		while (get.find()) {
+			Long value = ints.get(get.group(1));
+			String text = value == null ? "" : get.group(2) != null ? String.format(Locale.ROOT, "%,d", value) : value.toString();
+			get.appendReplacement(out, text);
+		}
+		get.appendTail(out);
+		return clean(out.toString()).replaceAll("\\s+", " ");
+	}
 
-	/**
-	 * Maximum number of ticks to wait for pet name before sending notification without it
-	 */
-	private static final int MAX_TICKS_WAIT = 10;
+	static String clean(String text) {
+		return text == null ? "" : net.runelite.client.util.Text.removeTags(text.replace("<br>", " ")).replace('\u00A0', ' ').trim();
+	}
 
-	/**
-	 * Whether we've seen the personal "You have a funny feeling" game message
-	 */
-	private volatile boolean seenGameMessage = false;
-
-	/**
-	 * The personal game message content
-	 */
-	private volatile String gameMessage = null;
-
-	/**
-	 * Pet name extracted from follow-up messages
-	 */
-	private volatile String petName = null;
-
-	/**
-	 * Kill count information (e.g., "50 kills")
-	 */
-	private volatile String killCount = null;
-
-	/**
-	 * Number of ticks waited for pet name
-	 */
-	private final AtomicInteger ticksWaited = new AtomicInteger(0);
+	private boolean isLocalPlayer(String name) {
+		if (client.getLocalPlayer() == null) return false;
+		String playerName = client.getLocalPlayer().getName();
+		return playerName != null && net.runelite.client.util.Text.toJagexName(name)
+			.equalsIgnoreCase(net.runelite.client.util.Text.toJagexName(playerName));
+	}
 
 	@Override
 	public boolean isEnabled() {
@@ -93,285 +140,264 @@ public class PetNotifier extends BaseNotifier {
 		return "PET";
 	}
 
-	/**
-	 * Handle chat messages - looks for initial pet message and follow-up messages with pet name
-	 */
+	/** Plain game messages: the personal message and the item lines that can name it. */
 	public void onChatMessage(String message) {
 		if (!isEnabled()) return;
 
-		// Check for the personal pet drop message
-		Matcher petMatcher = PET_PATTERN.matcher(message);
-		if (petMatcher.find()) {
-			this.seenGameMessage = true;
-			this.gameMessage = message;
-			this.ticksWaited.set(0);
+		if (PET_PATTERN.matcher(message).find()) {
+			// A second pet before the first went out: send the first with what it has.
+			if (gameMessage != null) flush();
+			startDrop(message);
 			return;
 		}
 
-		// If we've seen a pet message, look for follow-up messages with pet name
-		if (this.seenGameMessage && this.petName == null) {
-			// Check for untradeable drop message (new pets only, not duplicates)
-			Matcher untradeableMatcher = UNTRADEABLE_PATTERN.matcher(message);
-			if (untradeableMatcher.find()) {
-				String itemName = untradeableMatcher.group(1).trim();
-				if (isPetItem(itemName)) {
-					this.petName = itemName;
-					return;
-				}
-			}
-
-			// Check for collection log message (new pets only, not duplicates)
-			Matcher collectionMatcher = COLLECTION_LOG_PATTERN.matcher(message);
-			if (collectionMatcher.find()) {
-				String itemName = collectionMatcher.group(1).trim();
-				if (isPetItem(itemName)) {
-					this.petName = itemName;
-					return;
-				}
-			}
-		}
+		Matcher untradeable = UNTRADEABLE_PATTERN.matcher(message);
+		if (untradeable.find()) offerItemName(untradeable.group(1), false);
+		Matcher collection = COLLECTION_LOG_PATTERN.matcher(message);
+		if (collection.find()) offerItemName(collection.group("item"), true);
 	}
 
-	/**
-	 * Handle clan notifications - extracts pet name and kill count for the current player
-	 * This is especially important for duplicate pets where there's no "Untradeable drop:" message
-	 */
-	public void onClanNotification(String message) {
+	/** Clan system broadcasts; only lines about the local player are used. */
+	public void onClanNotification(String raw) {
 		if (!isEnabled()) return;
+		String message = expandBroadcast(raw);
 
-		String normalized = message.replace('\u00A0', ' ');
-		Matcher clanMatcher = CLAN_REGEX.matcher(normalized);
-		if (clanMatcher.find()) {
-			String user = cleanUsername(clanMatcher.group("user"));
-			String playerName = cleanUsername(getPlayerName());
-			
-			if (user.equalsIgnoreCase(playerName)) {
-				String pet = null;
-				String milestone = null;
-				
-				try {
-					pet = clanMatcher.group("pet");
-					milestone = clanMatcher.group("milestone");
-				} catch (IllegalArgumentException e) {
-					return;
-				}
+		Matcher collection = CLAN_COLLECTION_LOG_PATTERN.matcher(message);
+		if (collection.matches()) {
+			if (isLocalPlayer(collection.group("user"))) offerItemName(collection.group("item"), true);
+			return;
+		}
 
-				if (pet != null && !pet.trim().isEmpty()) {
-					this.petName = pet.trim();
-				}
-				if (milestone != null && !milestone.trim().isEmpty()) {
-					this.killCount = milestone.trim();
-				}
+		Matcher clan = CLAN_REGEX.matcher(message);
+		if (!clan.matches()) {
+			if (looksLikePetBroadcast(message)) log.debug("Pet broadcast not understood: {}", message);
+			return;
+		}
+		if (!isLocalPlayer(clan.group("user"))) return;
+		offer(broadcastPetName(clan.group("pet")), false, parseMilestone(clan.group("milestone")));
+	}
 
-				// If we haven't seen the game message yet, mark that we've seen clan info
-				// The game message should arrive soon (or may have already arrived)
-				if (!seenGameMessage) {
-					this.ticksWaited.set(0);
-				}
+	/** Collection log popup: NOTIFICATION_START then NOTIFICATION_DELAY, titled "Collection log". */
+	public void onScript(int scriptId) {
+		if (!isEnabled()) return;
+		if (scriptId == ScriptID.NOTIFICATION_START) {
+			popupStarted = true;
+		} else if (scriptId == ScriptID.NOTIFICATION_DELAY && popupStarted) {
+			popupStarted = false;
+			if (!"Collection log".equalsIgnoreCase(client.getVarcStrValue(VarClientID.NOTIFICATION_TITLE))) return;
+			String main = clean(client.getVarcStrValue(VarClientID.NOTIFICATION_MAIN));
+			if (main.regionMatches(true, 0, POPUP_PREFIX, 0, POPUP_PREFIX.length())) {
+				offerItemName(main.substring(POPUP_PREFIX.length()), true);
 			}
 		}
 	}
 
-	/**
-	 * Called on each game tick - checks if we should send notification
-	 */
 	public void onGameTick() {
-		if (!this.seenGameMessage && this.petName == null) {
-			return;
-		}
-
-		// We need the personal game message to confirm it's actually a pet drop
-		// But we may have gotten clan info first, so wait for game message
-		if (!this.seenGameMessage) {
-			int ticks = this.ticksWaited.incrementAndGet();
-			if (ticks > MAX_TICKS_WAIT) {
-				// Clan info arrived but no game message - this wasn't our pet
-				reset();
+		if (gameMessage == null) {
+			if (earlyName != null || earlyMilestone != null) {
+				if (++earlyAge > LOOKBACK_TICKS) clearEarly();
 			}
 			return;
 		}
 
-		// We have the game message - check if we have complete info or should wait
-		if (this.petName != null) {
-			handleNotify();
-			reset();
+		// First tick after the personal message: the drop tick's varp and XP updates are applied
+		if (pendingData == null) {
+			pendingData = new HashMap<>();
+		}
+		ticksWaited++;
+
+		if (petName != null) ticksNamed++;
+
+		boolean settled = petName != null && (killCount != null || ticksNamed >= MILESTONE_WAIT);
+		if (settled || ticksWaited > MAX_TICKS_WAIT) flush();
+	}
+
+	/** Clears any partially collected drop (NightLegion's BaseNotifier has no session hook). */
+	public void reset() {
+		gameMessage = null;
+		wouldHave = false;
+		ticksWaited = 0;
+		ticksNamed = 0;
+		petName = null;
+		newLogEntry = false;
+		killCount = null;
+		pendingData = null;
+		popupStarted = false;
+		clearEarly();
+	}
+
+	private void startDrop(String message) {
+		gameMessage = message;
+		wouldHave = message.toLowerCase(Locale.ROOT).contains("would have been");
+		ticksWaited = 0;
+		ticksNamed = 0;
+		if (earlyName != null || earlyMilestone != null) {
+			petName = earlyName;
+			newLogEntry = earlyNewLog;
+			killCount = earlyMilestone;
+		}
+		clearEarly();
+	}
+
+	/** An item line names the drop only when the item is a known pet. */
+	private void offerItemName(String item, boolean fromNewLogEntry) {
+		String name = item.trim();
+		if (name.endsWith(".") && !isPetItem(name)) name = name.substring(0, name.length() - 1).trim();
+		if (isPetItem(name)) offer(name, fromNewLogEntry, null);
+	}
+
+	private void offer(String name, boolean fromNewLogEntry, String milestone) {
+		if (gameMessage == null) {
+			if (earlyName == null) earlyName = name;
+			earlyNewLog |= fromNewLogEntry && name.equalsIgnoreCase(earlyName);
+			if (milestone != null) earlyMilestone = milestone;
+			earlyAge = 0;
 			return;
 		}
-
-		// Still waiting for pet name
-		int ticks = this.ticksWaited.incrementAndGet();
-		if (ticks > MAX_TICKS_WAIT) {
-			// Timeout - send notification without pet name
-			handleNotify();
-			reset();
+		if (petName == null) petName = name;
+		if (name.equalsIgnoreCase(petName)) {
+			newLogEntry |= fromNewLogEntry;
+			if (milestone != null) killCount = milestone;
 		}
 	}
 
-	/**
-	 * Send the pet notification
-	 */
+	private void clearEarly() {
+		earlyName = null;
+		earlyNewLog = false;
+		earlyMilestone = null;
+		earlyAge = 0;
+	}
+
+	private void flush() {
+		if (gameMessage != null && isEnabled()) handleNotify();
+		reset();
+	}
+
 	private void handleNotify() {
-		if (!isEnabled()) return;
-
-		// Determine if pet was obtained or duplicate based on game message
-		boolean obtained = this.gameMessage != null && !this.gameMessage.contains("would have been");
-
-		Map<String, Object> petData = new HashMap<>();
-		petData.put("message", this.gameMessage);
-		petData.put("obtained", obtained);
-
-		// Add pet name if we have it
-		if (this.petName != null && !this.petName.isEmpty()) {
-			petData.put("petName", this.petName);
-			Integer itemId = collectionLogManager.getPetItemId(this.petName);
+		Map<String, Object> petData = pendingData != null ? pendingData : new HashMap<>();
+		petData.put("message", gameMessage);
+		// A new collection log slot proves a first copy, even when it went to Probita.
+		petData.put("obtained", !wouldHave || newLogEntry);
+		if (petName != null && !petName.isEmpty()) {
+			petData.put("petName", petName);
+			// NightLegion: the relay keys first pets by item id when the catalogue knows it.
+			Integer itemId = collectionLogManager.getPetItemId(petName);
 			if (itemId != null) petData.put("itemId", itemId);
 		}
-
-		// Add kill count if available
-		if (this.killCount != null && !this.killCount.isEmpty()) {
-			petData.put("killCount", this.killCount);
-		}
-
+		if (killCount != null && !killCount.isEmpty()) petData.put("killCount", killCount);
+		if (petName == null) log.debug("Pet sent without a name after {} ticks: {}", ticksWaited, gameMessage);
 		sendNotification(petData);
 	}
 
-	/**
-	 * Reset the notifier state
-	 */
-	public void reset() {
-		this.seenGameMessage = false;
-		this.gameMessage = null;
-		this.petName = null;
-		this.killCount = null;
-		this.ticksWaited.set(0);
+	/** Trust system broadcasts; the catalogue only disambiguates a pet's own final period. */
+	private String broadcastPetName(String rawName) {
+		String name = SOURCE_SUFFIX.matcher(rawName.trim()).replaceFirst("");
+		return isPetItem(name) || !name.endsWith(".") ? name : name.substring(0, name.length() - 1).trim();
 	}
+
+	/** "4,001 kills." or "38 killcount from Zulrah." → the count; a count whose number was stripped is none. */
+	static String parseMilestone(String raw) {
+		if (raw == null) return null;
+		String milestone = SOURCE_SUFFIX.matcher(raw.trim()).replaceFirst("").trim();
+		if (milestone.endsWith(".")) milestone = milestone.substring(0, milestone.length() - 1).trim();
+		return milestone.matches(".*\\d.*") ? milestone : null;
+	}
+
+	private static boolean looksLikePetBroadcast(String message) {
+		String lower = message.toLowerCase(Locale.ROOT);
+		return lower.contains(" followed") || lower.contains("backpack") || lower.contains("something special");
+	}
+
 
 	/**
 	 * Set of all known pet names (case-insensitive matching)
 	 */
-	private static final Set<String> PET_NAMES = new HashSet<>();
-
-	static {
+	private static final Set<String> PET_NAMES = Set.of(
 		// Boss pets
-		PET_NAMES.add("abyssal orphan");
-		PET_NAMES.add("baby mole");
-		PET_NAMES.add("baron");
-		PET_NAMES.add("bran");
-		PET_NAMES.add("butch");
-		PET_NAMES.add("callisto cub");
-		PET_NAMES.add("dom");
-		PET_NAMES.add("gull");
-		PET_NAMES.add("hellpuppy");
-		PET_NAMES.add("huberte");
-		PET_NAMES.add("ikkle hydra");
-		PET_NAMES.add("jal-nib-rek");
-		PET_NAMES.add("kalphite princess");
-		PET_NAMES.add("lil' zik");
-		PET_NAMES.add("lil'viathan");
-		PET_NAMES.add("little nightmare");
-		PET_NAMES.add("moxi");
-		PET_NAMES.add("muphin");
-		PET_NAMES.add("nexling");
-		PET_NAMES.add("nid");
-		PET_NAMES.add("noon");
-		PET_NAMES.add("olmlet");
-		PET_NAMES.add("pet chaos elemental");
-		PET_NAMES.add("pet dagannoth prime");
-		PET_NAMES.add("pet dagannoth rex");
-		PET_NAMES.add("pet dagannoth supreme");
-		PET_NAMES.add("pet dark core");
-		PET_NAMES.add("pet general graardor");
-		PET_NAMES.add("pet k'ril tsutsaroth");
-		PET_NAMES.add("pet kraken");
-		PET_NAMES.add("pet kree'arra");
-		PET_NAMES.add("pet smoke devil");
-		PET_NAMES.add("pet snakeling");
-		PET_NAMES.add("pet zilyana");
-		PET_NAMES.add("phoenix");
-		PET_NAMES.add("prince black dragon");
-		PET_NAMES.add("scorpia's offspring");
-		PET_NAMES.add("scurry");
-		PET_NAMES.add("skotos");
-		PET_NAMES.add("smolcano");
-		PET_NAMES.add("smol heredit");
-		PET_NAMES.add("sraracha");
-		PET_NAMES.add("tiny tempor");
-		PET_NAMES.add("tumeken's guardian");
-		PET_NAMES.add("tzrek-jad");
-		PET_NAMES.add("venenatis spiderling");
-		PET_NAMES.add("vet'ion jr.");
-		PET_NAMES.add("vorki");
-		PET_NAMES.add("wisp");
-		PET_NAMES.add("yami");
-		PET_NAMES.add("youngllef");
-
+		"abyssal orphan",
+		"aggy",
+		"baby mole",
+		"baron",
+		"beef",
+		"bran",
+		"butch",
+		"callisto cub",
+		"dom",
+		"gull",
+		"hellpuppy",
+		"huberte",
+		"ikkle hydra",
+		"jal-nib-rek",
+		"kalphite princess",
+		"lil' zik",
+		"lil'viathan",
+		"little nightmare",
+		"maggot marquess",
+		"moxi",
+		"mr mcgroot",
+		"muphin",
+		"nexling",
+		"nid",
+		"noon",
+		"olmlet",
+		"orion",
+		"pet chaos elemental",
+		"pet dagannoth prime",
+		"pet dagannoth rex",
+		"pet dagannoth supreme",
+		"pet dark core",
+		"pet general graardor",
+		"pet k'ril tsutsaroth",
+		"pet kraken",
+		"pet kree'arra",
+		"pet smoke devil",
+		"pet snakeling",
+		"pet zilyana",
+		"phoenix",
+		"prince black dragon",
+		"scorpia's offspring",
+		"scurry",
+		"skotos",
+		"smolcano",
+		"smol heredit",
+		"sraracha",
+		"tiny tempor",
+		"tumeken's guardian",
+		"tzrek-jad",
+		"venenatis spiderling",
+		"vet'ion jr.",
+		"vorki",
+		"wisp",
+		"yami",
+		"youngllef",
 		// Skill pets
-		PET_NAMES.add("baby chinchompa");
-		PET_NAMES.add("beaver");
-		PET_NAMES.add("giant squirrel");
-		PET_NAMES.add("heron");
-		PET_NAMES.add("rift guardian");
-		PET_NAMES.add("rock golem");
-		PET_NAMES.add("rocky");
-		PET_NAMES.add("soup");
-		PET_NAMES.add("tangleroot");
-
+		"baby chinchompa",
+		"beaver",
+		"giant squirrel",
+		"heron",
+		"rift guardian",
+		"rock golem",
+		"rocky",
+		"soup",
+		"tangleroot",
 		// Other pets
-		PET_NAMES.add("abyssal protector");
-		PET_NAMES.add("bloodhound");
-		PET_NAMES.add("chompy chick");
-		PET_NAMES.add("herbi");
-		PET_NAMES.add("lil' creator");
-		PET_NAMES.add("pet penance queen");
-		PET_NAMES.add("quetzin");
-	}
+		"abyssal protector",
+		"bloodhound",
+		"chompy chick",
+		"herbi",
+		"lil' creator",
+		"pet penance queen",
+		"quetzin"
+	);
 
 	/**
 	 * Check if an item name is a known pet
 	 */
-	private boolean isPetItem(String itemName) {
+	static boolean isPetItem(String itemName) {
 		if (itemName == null || itemName.isEmpty()) return false;
-
-		// Normalize the item name (lowercase, trim)
-		String normalized = itemName.toLowerCase().trim();
-
-		// Direct match
-		if (PET_NAMES.contains(normalized)) {
-			return true;
-		}
-
-		// Check if it starts with "pet " and the rest matches
-		if (normalized.startsWith("pet ")) {
-			String withoutPrefix = normalized.substring(4).trim();
-			return PET_NAMES.contains(withoutPrefix) || PET_NAMES.contains(normalized);
-		}
-
-		return false;
-	}
-
-	/** Pre-compiled patterns for cleaning usernames (avoids recompiling on every call). */
-	private static final Pattern LEADING_NON_WORD = Pattern.compile("^[^\\w\\s]+");
-	private static final Pattern CONTROL_CHARS = Pattern.compile("[\\u0000-\\u001F\\u007F-\\u009F]");
-	private static final Pattern GENERAL_PUNCTUATION = Pattern.compile("[\\u2000-\\u206F]");
-	private static final Pattern CURRENCY_SYMBOLS = Pattern.compile("[\\u20A0-\\u20CF]");
-	private static final Pattern ARROWS = Pattern.compile("[\\u2190-\\u21FF]");
-	private static final Pattern MISC_SYMBOLS = Pattern.compile("[\\u2600-\\u26FF]");
-	private static final Pattern DINGBATS = Pattern.compile("[\\u2700-\\u27BF]");
-
-	/**
-	 * Clean username by removing icons, special characters, and extra whitespace.
-	 * Handles Ironman icons and other special characters that appear before usernames.
-	 */
-	private String cleanUsername(String username) {
-		if (username == null) return "";
-
-		String cleaned = LEADING_NON_WORD.matcher(username).replaceAll("");
-		cleaned = CONTROL_CHARS.matcher(cleaned).replaceAll("");
-		cleaned = GENERAL_PUNCTUATION.matcher(cleaned).replaceAll("");
-		cleaned = CURRENCY_SYMBOLS.matcher(cleaned).replaceAll("");
-		cleaned = ARROWS.matcher(cleaned).replaceAll("");
-		cleaned = MISC_SYMBOLS.matcher(cleaned).replaceAll("");
-		cleaned = DINGBATS.matcher(cleaned).replaceAll("");
-		return cleaned.trim();
+		String normalized = itemName.toLowerCase(Locale.ROOT).trim();
+		// Direct match, or "pet " followed by a known name
+		return PET_NAMES.contains(normalized)
+			|| (normalized.startsWith("pet ") && PET_NAMES.contains(normalized.substring(4).trim()));
 	}
 }

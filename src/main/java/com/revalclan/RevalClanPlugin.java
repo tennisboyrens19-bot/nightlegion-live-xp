@@ -33,7 +33,6 @@ import com.google.inject.Provides;
 import com.google.gson.JsonObject;
 
 import java.awt.image.BufferedImage;
-import java.util.regex.Pattern;
 
 import javax.inject.Inject;
 import lombok.extern.slf4j.Slf4j;
@@ -63,6 +62,7 @@ import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.SpriteManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.util.Text;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.OverlayManager;
@@ -171,8 +171,6 @@ public class RevalClanPlugin extends Plugin {
 	private boolean wasLoggedIn = false;
 	private boolean pendingLoginNotification = false;
 
-	private static final Pattern COL_OPEN = Pattern.compile("<col=[0-9a-fA-F]+>");
-	private static final Pattern COL_CLOSE = Pattern.compile("</col>");
 
 	@Override
 	protected void startUp() throws Exception {
@@ -451,6 +449,9 @@ public class RevalClanPlugin extends Plugin {
 	public void onScriptPreFired(ScriptPreFired preFired) {
 		if (!clanMembership.isMember()) return;
 
+		// Collection log popup: can name a pet when no chat line does
+		petNotifier.onScript(preFired.getScriptId());
+
 		if (preFired.getScriptId() == 4100) {
 			try {
 				Object[] args = preFired.getScriptEvent().getArguments();
@@ -470,8 +471,9 @@ public class RevalClanPlugin extends Plugin {
 	public void onChatMessage(ChatMessage event) {
 		if (!clanMembership.isMember()) return;
 
-		String message = event.getMessage();
-		String cleanMessage = COL_CLOSE.matcher(COL_OPEN.matcher(message).replaceAll("")).replaceAll("");
+		// All markup (not only colours) is dropped, as in Reval 2.21.3+.
+		String cleanMessage = Text.removeTags(event.getMessage().replace("<br>", " "))
+			.replace('\u00A0', ' ').trim();
 
 		ChatMessageType type = event.getType();
 
@@ -487,10 +489,10 @@ public class RevalClanPlugin extends Plugin {
 			combatAchievementNotifier.onChatMessage(cleanMessage);
 			collectionNotifier.onChatMessage(cleanMessage);
 			leaguesNotifier.onChatMessage(cleanMessage);
-		} else if (type == ChatMessageType.CLAN_MESSAGE ||
-			type == ChatMessageType.CLAN_CHAT ||
-			type == ChatMessageType.CLAN_GUEST_CHAT) {
-			petNotifier.onClanNotification(cleanMessage);
+		} else if (type == ChatMessageType.CLAN_MESSAGE) {
+			// System broadcasts only (players cannot type these). Raw: since the 18 Nov 2026
+			// game update the counts arrive in template tags that removeTags would drop.
+			petNotifier.onClanNotification(event.getMessage());
 		}
 	}
 
