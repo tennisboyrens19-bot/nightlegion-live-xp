@@ -120,3 +120,15 @@ this notice are also included under `META-INF` in the plugin JAR.
 "Copyright (c) RuneProfile", "Licensed under the BSD 2-Clause License".
 The BSD 2-Clause conditions and disclaimer printed above apply to that
 attribution as identified by the upstream source.
+
+## Reval Clan plugin
+
+Source: https://github.com/revalOSRS/reval-cc-plugin
+
+NightLegion is a fork of the Reval Clan plugin (package `com.revalclan`); the root
+`LICENSE` carries Reval's BSD 2-Clause notice (Copyright (c) 2025, Lightroom). The 2.1
+release also ports fixes from Reval releases 2.21.3 to 2.29.0 (upstream commit
+002420f): pet broadcast templates, session persistence off the client thread,
+world-hop level and session handling, Fractured Archive practice gating, raid party
+metadata and collection-log broadcast marking. No Reval artwork, branding or backend
+code is included.
