@@ -349,6 +349,12 @@ public class ProfilePanel extends JPanel {
 		addComponent(buildItemChecklistSection("ToB Capes", "TOB_CAPES"));
 		addSpacing(6);
 		addComponent(buildItemChecklistSection("CM Capes", "CM_CAPES"));
+		// Shown once the server offers Fractured Archive capes as a point source (Reval 2.23.6 #70)
+		if (pointsData != null && pointsData.getPointSources() != null
+			&& pointsData.getPointSources().get("TFA_CAPES") != null) {
+			addSpacing(6);
+			addComponent(buildItemChecklistSection("TFA Capes", "TFA_CAPES"));
+		}
 		addSpacing(16);
 
 		// Add filler to absorb extra space and keep content at top

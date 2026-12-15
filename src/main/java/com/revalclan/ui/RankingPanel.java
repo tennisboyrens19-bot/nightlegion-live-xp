@@ -355,6 +355,7 @@ public class RankingPanel extends JPanel {
 		String lower = name.toLowerCase();
 		
 		if (lower.equals("valuable_pvm_drops")) return "Valuable Drops";
+		if (lower.equals("tfa_capes")) return "TFA Capes";
 		if (lower.equals("pets")) return "Pets";
 		if (lower.equals("milestones")) return "Milestones";
 		if (lower.equals("collection_log")) return "Collection Log";
