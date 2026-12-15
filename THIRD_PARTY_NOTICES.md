@@ -118,8 +118,9 @@ Jake Barter and pajlads). Their complete license terms are the same BSD
 2-Clause terms printed above.
 
 Exact upstream license texts are preserved in `LICENSES/reval-LICENSE.txt`,
-`LICENSES/templeOSRS-LICENSE.txt` and `LICENSES/dink-LICENSE.txt`. These files and
-this notice are also included under `META-INF` in the plugin JAR.
+`LICENSES/templeOSRS-LICENSE.txt` and `LICENSES/dink-LICENSE.txt`. These files,
+`LICENSE` and this notice ship inside the plugin JAR under `com/revalclan/legal/`
+(a standard resource path, so Plugin Hub builds include them too).
 
 `CollectionLogSyncButton.java` also retains Reval's source attribution:
 "Portions of this file are derived from or inspired by the RuneProfile plugin",

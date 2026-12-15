@@ -36,11 +36,10 @@ file('runelite-plugin.properties').withInputStream { pluginProperties.load(it) }
 version = pluginProperties.getProperty('version')
 
 processResources {
-	// Ship the properties file so PluginVersion can read the version at runtime.
-	// A real task input, so bumping the version re-stamps the jar without a clean.
+	// Local/test builds only: the Plugin Hub ignores this task and adds its own
+	// runelite_plugin.json, which PluginVersion reads first. Licence texts ship from
+	// src/main/resources/com/revalclan/legal so both kinds of build include them.
 	from('runelite-plugin.properties') { into 'com/revalclan' }
-	from(['LICENSE', 'THIRD_PARTY_NOTICES.md']) { into 'META-INF' }
-	from('LICENSES') { into 'META-INF/LICENSES' }
 }
 
 tasks.withType(JavaCompile).configureEach {
