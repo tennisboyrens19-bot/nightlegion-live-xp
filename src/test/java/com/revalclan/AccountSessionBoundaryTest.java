@@ -18,6 +18,8 @@ public class AccountSessionBoundaryTest {
             Field field = RevalClanPlugin.class.getDeclaredField(name);
             field.setAccessible(true); field.set(plugin, mock(field.getType()));
         }
+        Field sessions = RevalClanPlugin.class.getDeclaredField("sessionState");
+        sessions.setAccessible(true); sessions.set(plugin, new com.revalclan.session.SessionState());
         CollectionLogManager collection = new CollectionLogManager();
         Field field = RevalClanPlugin.class.getDeclaredField("collectionLogManager");
         field.setAccessible(true); field.set(plugin, collection);

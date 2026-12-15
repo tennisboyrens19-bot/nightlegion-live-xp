@@ -1,12 +1,14 @@
 package com.revalclan.combat;
 
+import com.revalclan.session.SessionScoped;
+import com.revalclan.session.SessionState;
+
 import net.runelite.api.Actor;
 import net.runelite.api.Client;
 import net.runelite.api.Hitsplat;
 import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.events.ActorDeath;
-import net.runelite.api.events.GameTick;
 import net.runelite.api.events.HitsplatApplied;
 import net.runelite.api.events.NpcDespawned;
 import net.runelite.client.game.ItemManager;
@@ -23,7 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * (session counts, DETAILED_KILL webhook), see RevalClanPlugin.onActorDeath.
  */
 @Singleton
-public class KillTracker {
+public class KillTracker implements SessionScoped {
+	@Inject void registerSessionState(SessionState state) { state.register(this); }
 	@Inject private Client client;
 	@Inject private ItemManager itemManager;
 
@@ -33,7 +36,7 @@ public class KillTracker {
 	private int specTicksRemaining = 0;
 	private String specWeaponName = null;
 
-	public void onGameTick(GameTick event) {
+	public void onGameTick() {
 		int currentSpecEnergy = client.getVarpValue(300);
 
 		if (currentSpecEnergy < previousSpecEnergy) {

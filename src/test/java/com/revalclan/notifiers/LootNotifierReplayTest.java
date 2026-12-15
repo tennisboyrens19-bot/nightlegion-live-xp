@@ -152,6 +152,8 @@ public class LootNotifierReplayTest {
         inject(notifier, "raidPartyTracker", mock(RaidPartyTracker.class));
         RaidRewardLedger ledger = new RaidRewardLedger(); inject(ledger, "configManager", config);
         inject(notifier, "raidRewardLedger", ledger);
+        inject(notifier, "collectionLogManager", mock(com.revalclan.collectionlog.CollectionLogManager.class));
+        inject(notifier, "greenlogCounterSnapshot", mock(com.revalclan.collectionlog.GreenlogCounterSnapshot.class));
         return notifier;
     }
     private JsonObject firstItem(int index) { return payloads.get(index).getAsJsonArray("items").get(0).getAsJsonObject(); }

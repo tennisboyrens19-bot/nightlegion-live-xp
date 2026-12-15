@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Accumulates the play session client-side and delivers it three ways:
@@ -38,7 +39,7 @@ import java.util.UUID;
  *   <li>A <b>SESSION_SUMMARY</b> replay of any session whose final summary the
  *       server never acknowledged — at startup and at every login.</li>
  * </ul>
- * Every persist goes straight to disk ({@link SessionStore}); the local copy is
+ * Every persist queues an ordered disk write ({@link SessionStore}); the local copy is
  * deleted only when the server answers {@code sessionStored} = stored, duplicate
  * or rejected. The server dedupes on sessionId, so a replay can never double-store.
  *
@@ -97,9 +98,19 @@ public class SessionTracker {
 	private int playtimeMinutes = 0;
 	private Map<String, Integer> countersStart;
 	private Map<String, Integer> countersEnd;
+	/** World flags of the segment a hop just cut */
+	private List<String> hopFromFlags;
+	/**
+	 * After a hop between world types (e.g. out of the PvP Arena) the client can still hold
+	 * the previous world's stats at LOGGED_IN: the start is retaken once this world's arrive.
+	 */
+	private boolean startProvisional = false;
+	private boolean statsChanged = false;
 
 	/** Summaries sent and not yet answered — a login right after startup must not send them twice */
 	private final Set<String> inFlight = new HashSet<>();
+	/** Bumped on reset: a recovery read that finishes after logout/stop is dropped. */
+	private volatile int recoveryGeneration;
 
 	// ------------------------------------------------------------------ lifecycle
 
@@ -120,6 +131,8 @@ public class SessionTracker {
 		accountHash = client.getAccountHash();
 		world = client.getWorld();
 		worldFlags = Worlds.flagNames(client);
+		startProvisional = hopFromFlags != null && !hopFromFlags.equals(worldFlags);
+		hopFromFlags = null;
 		startSnapshot = buildSnapshot();
 		endSnapshot = startSnapshot;
 		readPlaytime();
@@ -147,15 +160,28 @@ public class SessionTracker {
 	 */
 	public void cutForHop() {
 		if (!active) return;
+		List<String> cutFlags = worldFlags;
 		PersistedSession persisted = persist(buildSummary("hop", touch()));
 		reset();
+		hopFromFlags = cutFlags;
 		if (persisted.member) send(persisted);
 	}
 
 	/** In-memory only — a persisted session replays as 'recovered' later. */
 	public void reset() {
+		recoveryGeneration++;
 		active = false;
 		resetState();
+	}
+
+	/** Completes once queued session snapshots have reached disk (graceful exit waits on it). */
+	public CompletableFuture<Void> flush() {
+		return store.flush();
+	}
+
+	/** StatChanged, any clan state: the new world's own stats have started to arrive. */
+	public void onStatChanged() {
+		if (active && startProvisional) statsChanged = true;
 	}
 
 	// ------------------------------------------------------------------ ticking
@@ -171,6 +197,7 @@ public class SessionTracker {
 			endSnapshot = startSnapshot;
 			if (!snapshotEmpty(startSnapshot)) dirty = true;
 		}
+		settleStartSnapshot();
 		readCounters();
 
 		// Pure skilling fires no accumulator event — treat XP movement as dirtiness
@@ -265,13 +292,18 @@ public class SessionTracker {
 	 * @param provenAccountHash the account that just proved membership, or 0 at startup
 	 */
 	public void recoverPersistedSessions(long provenAccountHash) {
-		for (PersistedSession persisted : store.readAll()) {
-			String id = persisted.sessionId();
-			if (id.equals(sessionId) || inFlight.contains(id)) continue;
-			boolean own = provenAccountHash != 0 && persisted.accountHash == provenAccountHash;
-			// A summary the relay already refused under a foreign identity waits for its own login.
-			if (own || (persisted.member && !persisted.foreignReplayRejected)) send(persisted, own);
-		}
+		// Files are read on the disk worker; the replay decision runs back on the client thread.
+		int generation = recoveryGeneration;
+		store.readAll().thenAccept(sessions -> clientThread.invokeLater(() -> {
+			if (generation != recoveryGeneration) return;
+			for (PersistedSession persisted : sessions) {
+				String id = persisted.sessionId();
+				if (id == null || id.equals(sessionId) || inFlight.contains(id)) continue;
+				boolean own = provenAccountHash != 0 && persisted.accountHash == provenAccountHash;
+				// A summary the relay already refused under a foreign identity waits for its own login.
+				if (own || (persisted.member && !persisted.foreignReplayRejected)) send(persisted, own);
+			}
+		}));
 	}
 
 	/** The one delivery path for standalone summaries: hop cuts and replays alike. */
@@ -372,8 +404,21 @@ public class SessionTracker {
 		playtimeMinutes = 0;
 		countersStart = null;
 		countersEnd = null;
+		startProvisional = false;
+		statsChanged = false;
 		dirty = false;
 		ticksSincePersist = 0;
+	}
+
+	/** GameTick follows the tick's StatChanged burst: the new world's stats become the start. */
+	private void settleStartSnapshot() {
+		if (!startProvisional || !statsChanged) return;
+		startProvisional = false;
+		Map<String, Object> snapshot = buildSnapshot();
+		if (snapshotEmpty(snapshot)) return;
+		startSnapshot = snapshot;
+		endSnapshot = snapshot;
+		dirty = true;
 	}
 
 	/** Refresh the end snapshot and the last-update time; returns the latter. */

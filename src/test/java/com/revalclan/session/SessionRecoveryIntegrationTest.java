@@ -68,7 +68,7 @@ public class SessionRecoveryIntegrationTest {
             .when(thread).invokeLater(any(Runnable.class));
         membership = mock(ClanMembership.class);
         when(membership.isMember()).thenReturn(true);
-        store = new SessionStore(gson);
+        store = new SessionStore(gson, Runnable::run); // direct executor: disk work completes in order before each assertion
         Path root = temporary.getRoot().toPath();
         Constructor<Filepath> constructor = Filepath.class.getDeclaredConstructor(Path.class, Path.class);
         constructor.setAccessible(true);
@@ -93,11 +93,11 @@ public class SessionRecoveryIntegrationTest {
             store.write(persisted(id, 11L, true));
             enqueue(failure); tracker.recoverPersistedSessions(0);
             assertEquals(id, request().getAsJsonObject("sessionSummary").get("sessionId").getAsString());
-            awaitIdle(); assertEquals(1, store.readAll().size());
+            awaitIdle(); assertEquals(1, store.readAll().join().size());
             enqueue(new MockResponse().setBody("{\"sessionStored\":\"stored\"}"));
             tracker.recoverPersistedSessions(11L);
             assertEquals(id, request().getAsJsonObject("sessionSummary").get("sessionId").getAsString());
-            awaitIdle(); assertTrue(store.readAll().isEmpty());
+            awaitIdle(); assertTrue(store.readAll().join().isEmpty());
         }
     }
 
@@ -106,20 +106,20 @@ public class SessionRecoveryIntegrationTest {
         store.write(persisted("ack-retry", 11L, true));
         enqueue(new MockResponse().setBody("{\"ok\":true}"));
         tracker.recoverPersistedSessions(0); request(); awaitIdle();
-        assertEquals(1, store.readAll().size());
+        assertEquals(1, store.readAll().join().size());
         store.write(persisted("other-account", 22L, false));
         enqueue(new MockResponse().setBody("{\"sessionStored\":\"duplicate\"}"));
         tracker.recoverPersistedSessions(11L);
         assertEquals("ack-retry", request().getAsJsonObject("sessionSummary").get("sessionId").getAsString());
-        awaitIdle(); assertEquals(1, store.readAll().size());
-        assertEquals("other-account", store.readAll().get(0).sessionId());
+        awaitIdle(); assertEquals(1, store.readAll().join().size());
+        assertEquals("other-account", store.readAll().join().get(0).sessionId());
     }
 
     @Test public void restartRecoversExactDiskSessionWithOriginalAccountEnvelope() throws Exception {
         SessionTracker first = tracker(); first.startSession();
         first.addKill("Zulrah"); first.addLoot("Zulrah", 12922, "Tanzanite fang", 1, 100_000);
         for (int i = 0; i < 50; i++) first.onGameTick();
-        SessionStore.PersistedSession saved = store.readAll().get(0);
+        SessionStore.PersistedSession saved = store.readAll().join().get(0);
         when(client.getAccountHash()).thenReturn(22L);
         when(client.getLocalPlayer().getName()).thenReturn("Replay Beta");
         SessionTracker restarted = tracker();
@@ -133,7 +133,7 @@ public class SessionRecoveryIntegrationTest {
         assertEquals("recovered", summary.get("endReason").getAsString());
         assertEquals(1, summary.getAsJsonObject("kills").get("Zulrah").getAsInt());
         assertEquals(100_000, summary.get("totalLootValue").getAsInt());
-        assertTrue(store.readAll().isEmpty());
+        assertTrue(store.readAll().join().isEmpty());
     }
 
     @Test public void membershipProofCannotReleaseAnotherAccountsUnprovenSession() throws Exception {
@@ -144,7 +144,7 @@ public class SessionRecoveryIntegrationTest {
         tracker.recoverPersistedSessions(11L);
         assertEquals("mine", request().getAsJsonObject("sessionSummary").get("sessionId").getAsString());
         awaitIdle(); assertEquals(1, server.getRequestCount());
-        assertEquals("other", store.readAll().get(0).sessionId());
+        assertEquals("other", store.readAll().join().get(0).sessionId());
     }
 
     @Test public void logoutAndNewAccountDoNotShareSessionAccumulations() throws Exception {
@@ -158,7 +158,7 @@ public class SessionRecoveryIntegrationTest {
         assertNotEquals(first.get("sessionId"), second.get("sessionId"));
         assertTrue(((Map<?, ?>) second.get("kills")).isEmpty());
         assertTrue(((Map<?, ?>) second.get("clues")).isEmpty());
-        assertEquals(0L, second.get("totalLootValue")); assertEquals(2, store.readAll().size());
+        assertEquals(0L, second.get("totalLootValue")); assertEquals(2, store.readAll().join().size());
     }
 
     @Test public void delayedOldSessionAcknowledgementCannotDeleteNewAccountsSession() throws Exception {
@@ -168,16 +168,18 @@ public class SessionRecoveryIntegrationTest {
         SessionTracker tracker = tracker();
         store.write(persisted("old-session", 11L, true));
         enqueue(new MockResponse().setBody("{\"sessionStored\":\"stored\"}"));
-        tracker.recoverPersistedSessions(0); request(); awaitIdle();
+        tracker.recoverPersistedSessions(0);
+        callback.getAndSet(null).run(); // the replay decision runs on the client thread after the disk read
+        request(); awaitIdle();
         assertNotNull(callback.get());
         when(client.getAccountHash()).thenReturn(22L);
         when(client.getLocalPlayer().getName()).thenReturn("Replay Beta");
         tracker.startSession();
         for (int i = 0; i < 50; i++) tracker.onGameTick();
         callback.get().run();
-        assertEquals(1, store.readAll().size());
-        assertEquals(22L, store.readAll().get(0).accountHash);
-        assertNotEquals("old-session", store.readAll().get(0).sessionId());
+        assertEquals(1, store.readAll().join().size());
+        assertEquals(22L, store.readAll().join().get(0).accountHash);
+        assertNotEquals("old-session", store.readAll().join().get(0).sessionId());
     }
 
     /** Production 2026-11-29: 139 files 403'd on every launch for 14 days. */
@@ -186,8 +188,8 @@ public class SessionRecoveryIntegrationTest {
         store.write(persisted("refused", 11L, true));
         enqueue(new MockResponse().setResponseCode(403)); tracker.recoverPersistedSessions(0);
         request(); awaitIdle();
-        assertEquals("kept, never deleted on 403", 1, store.readAll().size());
-        assertTrue(store.readAll().get(0).foreignReplayRejected);
+        assertEquals("kept, never deleted on 403", 1, store.readAll().join().size());
+        assertTrue(store.readAll().join().get(0).foreignReplayRejected);
 
         tracker.recoverPersistedSessions(0);
         tracker.recoverPersistedSessions(22L);
@@ -197,7 +199,7 @@ public class SessionRecoveryIntegrationTest {
         enqueue(new MockResponse().setBody("{\"sessionStored\":\"stored\"}"));
         tracker.recoverPersistedSessions(11L);
         assertEquals("refused", request().getAsJsonObject("sessionSummary").get("sessionId").getAsString());
-        awaitIdle(); assertTrue(store.readAll().isEmpty());
+        awaitIdle(); assertTrue(store.readAll().join().isEmpty());
     }
 
     @Test public void forbiddenOwnReplayIsKeptForALaterLogin() throws Exception {
@@ -205,11 +207,11 @@ public class SessionRecoveryIntegrationTest {
         store.write(persisted("renamed", 11L, true));
         enqueue(new MockResponse().setResponseCode(403)); tracker.recoverPersistedSessions(11L);
         request(); awaitIdle();
-        assertEquals(1, store.readAll().size());
+        assertEquals(1, store.readAll().join().size());
         enqueue(new MockResponse().setBody("{\"sessionStored\":\"stored\"}"));
         tracker.recoverPersistedSessions(11L);
         request(); awaitIdle();
-        assertTrue(store.readAll().isEmpty());
+        assertTrue(store.readAll().join().isEmpty());
     }
 
     private SessionTracker tracker() throws Exception {

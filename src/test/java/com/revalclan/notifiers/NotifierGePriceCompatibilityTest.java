@@ -144,6 +144,8 @@ public class NotifierGePriceCompatibilityTest {
         fixture.price(10002, 700_000);
         LootNotifier notifier = fixture.configure(new LootNotifier());
         inject(notifier, "raidPartyTracker", mock(RaidPartyTracker.class));
+        inject(notifier, "collectionLogManager", mock(com.revalclan.collectionlog.CollectionLogManager.class));
+        inject(notifier, "greenlogCounterSnapshot", mock(com.revalclan.collectionlog.GreenlogCounterSnapshot.class));
         RaidRewardLedger ledger = mock(RaidRewardLedger.class);
         when(ledger.record(anyString(), anyCollection())).thenReturn(true);
         inject(notifier, "raidRewardLedger", ledger);

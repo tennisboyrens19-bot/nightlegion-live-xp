@@ -89,47 +89,6 @@ public class PetNotifier extends BaseNotifier {
 	private boolean popupStarted;
 
 
-	// Helpers that Reval 2.26+ keeps in its BaseNotifier, inlined for NightLegion's base class.
-	private static final Pattern COLLECTION_LOG_PATTERN = Pattern.compile(
-		"New item added to your collection log: (?<item>.+)", Pattern.CASE_INSENSITIVE);
-	private static final Pattern CLAN_COLLECTION_LOG_PATTERN = Pattern.compile(
-		"^(?<user>[\\w -]+?) received a new collection log item: (?<item>.+?)(?: \\([\\d,]+/[\\d,]+\\))?\\.?$",
-		Pattern.CASE_INSENSITIVE);
-	private static final Pattern INT_SET = Pattern.compile("<(int_\\d+)=(-?\\d+)>");
-	private static final Pattern INT_GET = Pattern.compile("<(int_\\d+)(:spacer)?>");
-
-	/**
-	 * Since the 2026-11-18 game update clan broadcasts are text templates: numbers are set and
-	 * printed through tags ("at <int_0=5107><int_0:spacer> levels") and the pronoun is a switch
-	 * tag. Print the numbers like the client does, drop the other tags and doubled spaces.
-	 */
-	static String expandBroadcast(String raw) {
-		if (raw == null) return "";
-		Map<String, Long> ints = new HashMap<>();
-		Matcher set = INT_SET.matcher(raw);
-		while (set.find()) ints.put(set.group(1), Long.parseLong(set.group(2)));
-		Matcher get = INT_GET.matcher(set.replaceAll(""));
-		StringBuffer out = new StringBuffer();
-		while (get.find()) {
-			Long value = ints.get(get.group(1));
-			String text = value == null ? "" : get.group(2) != null ? String.format(Locale.ROOT, "%,d", value) : value.toString();
-			get.appendReplacement(out, text);
-		}
-		get.appendTail(out);
-		return clean(out.toString()).replaceAll("\\s+", " ");
-	}
-
-	static String clean(String text) {
-		return text == null ? "" : net.runelite.client.util.Text.removeTags(text.replace("<br>", " ")).replace('\u00A0', ' ').trim();
-	}
-
-	private boolean isLocalPlayer(String name) {
-		if (client.getLocalPlayer() == null) return false;
-		String playerName = client.getLocalPlayer().getName();
-		return playerName != null && net.runelite.client.util.Text.toJagexName(name)
-			.equalsIgnoreCase(net.runelite.client.util.Text.toJagexName(playerName));
-	}
-
 	@Override
 	public boolean isEnabled() {
 		return filterManager.getFilters().isPetEnabled();

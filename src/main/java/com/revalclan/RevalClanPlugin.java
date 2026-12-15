@@ -17,6 +17,7 @@ import com.revalclan.teams.ClanTeamColors;
 import com.revalclan.ui.leaguesbingo.LeaguesBingoPanel;
 import com.revalclan.notifiers.*;
 import com.revalclan.pbs.ClogPersonalBestCapture;
+import com.revalclan.session.SessionState;
 import com.revalclan.session.SessionStore;
 import com.revalclan.session.SessionTracker;
 import com.revalclan.util.ClanMembership;
@@ -57,6 +58,7 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ClientShutdown;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.SpriteManager;
@@ -133,6 +135,7 @@ public class RevalClanPlugin extends Plugin {
 	@Inject	private SyncNotifier syncNotifier;
 
 	@Inject	private SessionStore sessionStore;
+	@Inject	private SessionState sessionState;
 	@Inject	private SessionTracker sessionTracker;
 	@Inject	private ClanMembership clanMembership;
 
@@ -171,6 +174,12 @@ public class RevalClanPlugin extends Plugin {
 	private boolean wasLoggedIn = false;
 	private boolean pendingLoginNotification = false;
 
+
+	@Subscribe
+	public void onClientShutdown(ClientShutdown event) {
+		// Let a graceful exit finish queued session writes (they run off the client thread).
+		event.waitFor(sessionTracker.flush());
+	}
 
 	@Override
 	protected void startUp() throws Exception {
@@ -274,17 +283,14 @@ public class RevalClanPlugin extends Plugin {
 		playerCardManager.shutDown();
 		overlayManager.remove(playerCardOverlay);
 
-		// In-memory only — the persisted copy replays at the next startUp/login
-		sessionTracker.reset();
+		// Notifier and tracker state belongs to the client thread. In-memory only —
+		// the persisted session copy replays at the next startUp/login.
+		clientThread.invoke(() -> {
+			sessionState.reset();
+			sessionTracker.reset();
+		});
 
 		announcementService.reset();
-		levelNotifier.reset();
-		clueNotifier.reset();
-		killCountNotifier.reset();
-		killTracker.reset();
-		raidPartyTracker.reset();
-		leaguesNotifier.reset();
-		leaguesSyncNotifier.reset();
 
 		// Remove the side panel
 		if (navButton != null) {
@@ -295,6 +301,7 @@ public class RevalClanPlugin extends Plugin {
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged gameStateChanged) {
 		diaryNotifier.onGameStateChanged(gameStateChanged);
+		raidPartyTracker.onGameStateChanged(gameStateChanged.getGameState());
 
 		switch (gameStateChanged.getGameState()) {
 			case LOGGED_IN:
@@ -307,11 +314,15 @@ public class RevalClanPlugin extends Plugin {
 				break;
 
 			case HOPPING:
+				// The next world reloads every skill: never compare its values with this world's
+				levelNotifier.reset();
 				// Each session is one world: close this segment now, the next LOGGED_IN opens the next
 				if (wasLoggedIn) sessionTracker.cutForHop();
 				break;
 
 			case LOGIN_SCREEN: {
+				// Before the membership cache resets: loot still waiting out its window goes out
+				lootNotifier.flushPending();
 				collectionLogManager.clearObtainedItems();
 				revalApiService.clearCache();
 				eventFilterManager.resetSession();
@@ -320,11 +331,8 @@ public class RevalClanPlugin extends Plugin {
 				clanMembership.reset();
 				pendingLoginNotification = false;
 				announcementService.reset();
-				leaguesNotifier.reset();
-				leaguesSyncNotifier.reset();
-				lootNotifier.reset();
-				varbitNotifier.reset();
-				raidPartyTracker.reset();
+				// Every notifier and tracker drops its per-login buffers together
+				sessionState.reset();
 
 				if (wasLoggedIn) {
 					if (wasInClan) {
@@ -410,7 +418,8 @@ public class RevalClanPlugin extends Plugin {
 		nightLegionAuthentication.capture(client);
 		// The session and its kill attribution record regardless of clan state — only sending is gated
 		sessionTracker.onGameTick();
-		killTracker.onGameTick(gameTick);
+		killTracker.onGameTick();
+		raidPartyTracker.onGameTick();
 
 		// Re-read the clan sources; flips to member exactly once per login
 		if (clanMembership.refresh()) onClanValidated();
@@ -469,6 +478,8 @@ public class RevalClanPlugin extends Plugin {
 
 	@Subscribe
 	public void onChatMessage(ChatMessage event) {
+		// Raid party, practice and death evidence is recorded regardless of clan state
+		raidPartyTracker.onChatMessage(event.getType(), event.getMessage());
 		if (!clanMembership.isMember()) return;
 
 		// All markup (not only colours) is dropped, as in Reval 2.21.3+.
@@ -493,11 +504,16 @@ public class RevalClanPlugin extends Plugin {
 			// System broadcasts only (players cannot type these). Raw: since the 18 Nov 2026
 			// game update the counts arrive in template tags that removeTags would drop.
 			petNotifier.onClanNotification(event.getMessage());
+			// The clan's collection log broadcast still marks and reports a new slot when the
+			// player switched the personal chat line off (Reval 2.27.1-2.28.1)
+			lootNotifier.onClanNotification(event.getMessage());
+			collectionNotifier.onClanNotification(event.getMessage());
 		}
 	}
 
 	@Subscribe
 	public void onStatChanged(StatChanged event) {
+		sessionTracker.onStatChanged();
 		if (!clanMembership.isMember()) return;
 		levelNotifier.onStatChanged(event);
 	}
@@ -517,6 +533,8 @@ public class RevalClanPlugin extends Plugin {
 		raidPartyTracker.onActorDeath(event);
 		// Kills feed the session accumulator regardless of clan state
 		KillTracker.KillData kill = killTracker.onActorDeath(event);
+		// Archive practice replays bosses on demand, so its kills never count as ordinary kills
+		if (kill != null && raidPartyTracker.isArchivePractice()) kill = null;
 		if (kill != null) sessionTracker.addKill(kill.npcName);
 		if (!clanMembership.isMember()) return;
 		deathNotifier.onActorDeath(event);
